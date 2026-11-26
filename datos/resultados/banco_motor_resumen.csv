@@ -1,0 +1,17 @@
+id_escenario,n_puntos,coincidencias,n_solicitudes,cumple_ref,cumple_motor,no_atendidas_ref,no_atendidas_motor,km_ref,km_motor,costo_ref,costo_motor,llegada_media_ref_min,llegada_media_motor_min,rotulo_ref
+ESC-01,6,2,6,6,6,0,0,20.480,20.940,152795.317,144329.250,16.438,16.667,referencia evaluada en el estado del motor
+ESC-02,10,4,10,8,8,0,0,52.180,33.910,451142.367,323172.067,27.293,18.896,referencia evaluada en el estado del motor
+ESC-03,4,3,3,2,2,0,0,13.640,11.470,187985.050,135363.517,15.417,13.333,referencia evaluada en el estado del motor
+ESC-04,3,2,2,2,2,0,0,8.070,8.070,80653.733,79312.933,9.910,9.910,referencia evaluada en el estado del motor
+ESC-05,2,1,1,0,0,0,0,31.440,33.380,252211.767,257190.367,38.310,38.310,referencia evaluada en el estado del motor
+ESC-06,3,0,2,2,2,0,0,9.280,8.390,78301.733,72830.067,15.195,14.090,referencia evaluada en el estado del motor
+ESC-07,3,0,3,2,2,0,0,15.370,11.490,126709.400,104086.200,42.387,40.233,referencia evaluada en el estado del motor
+ESC-08,2,1,2,1,2,0,0,4.480,4.050,89166.400,66019.600,12.800,11.995,referencia evaluada en el estado del motor
+ESC-09,15,7,16,15,15,1,1,59.290,49.850,417232.467,344663.717,19.309,16.594,referencia evaluada en el estado del motor
+ESC-10,4,2,4,3,3,0,0,32.810,36.550,211710.967,229650.267,22.700,22.800,referencia evaluada en el estado del motor
+ESC-11,3,0,3,1,1,0,0,18.560,15.570,249007.400,195209.400,29.545,25.750,referencia evaluada en el estado del motor
+ESC-12,4,0,2,2,2,0,0,14.020,7.130,133829.000,87494.700,19.080,16.120,referencia evaluada en el estado del motor
+ESC-13,3,1,2,1,2,0,0,15.810,15.380,194065.900,188867.433,18.150,10.870,referencia evaluada en el estado del motor
+ESC-14,2,2,2,2,2,0,0,6.290,6.290,48683.150,48683.150,17.862,17.862,referencia evaluada en el estado del motor
+TOTAL,64,25,58,47,49,1,1,301.720,262.470,2673494.650,2276872.667,21.725,18.720,referencia evaluada en el estado del motor
+TRASLADO,1,,1,1,1,0,0,,,,,14.000,13.610,referencia evaluada en el estado del motor

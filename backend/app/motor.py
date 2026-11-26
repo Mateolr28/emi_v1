@@ -37,6 +37,9 @@ class Asignacion:
     costo: float        # costo de ida
     carga: int | None   # carga histórica (None = desconocida)
     advertencias: list[str] = field(default_factory=list)
+    # Llegada medida siempre desde la solicitud (igual a llegada_min salvo que se pida
+    # un instante de referencia, p. ej. la reclasificación en sitio).
+    desde_solicitud_min: float | None = None
 
 
 @dataclass
@@ -83,8 +86,8 @@ def fmt(x: float) -> str:
 # ---------------------------------------------------------------- candidatas
 
 def _evaluar_movil(est: EstadoMovil, solicitud: Solicitud, codigo: str, traslado: bool,
-                   instante: datetime, base_min: float, cat: Catalogo
-                   ) -> Asignacion | Descarte:
+                   instante: datetime, base_min: float, cat: Catalogo,
+                   solo_traslado: bool = False) -> Asignacion | Descarte:
     info = cat.moviles.get(est.id_movil)
     if info is None:
         return Descarte(est.id_movil, "?", "móvil sin datos en el catálogo")
@@ -96,6 +99,11 @@ def _evaluar_movil(est: EstadoMovil, solicitud: Solicitud, codigo: str, traslado
     if tipo not in reglas.TIPOS_CONOCIDOS:
         return Descarte(est.id_movil, tipo, "tipo de móvil desconocido")
     pref = reglas.compatibilidad(codigo, tipo, traslado)
+    if solo_traslado and pref == reglas.NO_PERMITIDA and tipo in reglas.TIPOS_AMBULANCIA:
+        # Una necesidad de traslado (paciente ya atendido en sitio) debe aceptar TAM/TAB aunque
+        # la tabla de compatibilidad no los permita como primera respuesta (p. ej. TAM en 03,
+        # TAB/TAM en 06): se degradan a NO_RECOMENDADA, nunca se descartan por tipo.
+        pref = reglas.NO_RECOMENDADA
     if pref == reglas.NO_PERMITIDA:
         return Descarte(est.id_movil, tipo, f"tipo no permitido para el código {codigo}")
 
@@ -191,19 +199,21 @@ def _margen(llegada: float, objetivo: float) -> float:
     return 0.0 if abs(m) < reglas.EPS else m
 
 
-def _explicar_simple(a: Asignacion, objetivo: float, margen: float) -> str:
+def _explicar_simple(a: Asignacion, objetivo: float, margen: float,
+                     desde: str = "la solicitud") -> str:
     txt = f"{a.id_movil} ({a.tipo_movil}) puede salir desde {a.id_zona_origen}"
     if a.espera_min > 0:
         txt += f" tras liberarse en {fmt(a.espera_min)} min"
     txt += (f"; viaje estimado {fmt(a.viaje_min)} min y llegada {fmt(a.llegada_min)} min "
-            "desde la solicitud")
+            f"desde {desde}")
     if margen >= 0:
         return txt + f"; cumple el objetivo de {fmt(objetivo)} min"
     return txt + f"; excede el objetivo de {fmt(objetivo)} min en {fmt(-margen)} min"
 
 
 def _alternativa(asigs: list[Asignacion], objetivo: float, reglas_: list[str],
-                 explicacion: str | None = None, **extra) -> Alternativa:
+                 explicacion: str | None = None, desde: str = "la solicitud",
+                 **extra) -> Alternativa:
     primera = asigs[0].llegada_min
     margen = _margen(primera, objetivo)
     reglas_ = list(reglas_)
@@ -214,7 +224,8 @@ def _alternativa(asigs: list[Asignacion], objetivo: float, reglas_: list[str],
     advertencias = [adv for a in asigs for adv in a.advertencias]
     return Alternativa(0, asigs, primera, primera <= objetivo + reglas.EPS, margen,
                        sum(a.costo for a in asigs), reglas_, advertencias,
-                       explicacion or _explicar_simple(asigs[0], objetivo, margen), **extra)
+                       explicacion or _explicar_simple(asigs[0], objetivo, margen, desde),
+                       **extra)
 
 
 def _plan_r04(vmd: Asignacion, ambulancias: list[Asignacion], objetivo: float) -> Alternativa:
@@ -281,37 +292,64 @@ def _aplicar_d03(alt: Alternativa, cobertura: dict[str, set[str]]) -> None:
 
 def recomendar(solicitud: Solicitud, flota: list[EstadoMovil], instante: datetime,
                catalogo: Catalogo, minutos_decision: float = 0.0,
-               forzar_traslado: bool = False) -> Recomendacion:
+               forzar_traslado: bool = False, solo_traslado: bool = False,
+               instante_referencia: datetime | None = None) -> Recomendacion:
     """Genera hasta 3 alternativas ordenadas y la lista de móviles descartadas.
 
     Todos los cálculos usan un único `instante`. `minutos_decision` (tiempo de
     decisión del despachador) se suma una sola vez a la llegada.
+
+    Opcionales (F3, compatibles hacia atrás):
+    - `solo_traslado`: la necesidad es solo una ambulancia con rol TRASLADO (p. ej. tras una
+      reclasificación en sitio al alza): se descartan las no ambulancias y no hay R04 ni D07.
+      Implica posible traslado (D06) y TAM/TAB nunca quedan NO_PERMITIDA: en los códigos 03 y 06,
+      donde la tabla no los permite, pasan a NO_RECOMENDADA.
+    - `instante_referencia`: la llegada (`llegada_min`, objetivo y orden) se mide desde ese
+      instante (p. ej. la reclasificación) en vez de desde la solicitud; la llegada desde la
+      solicitud queda en `Asignacion.desde_solicitud_min`. Exige `solo_traslado` (ValueError).
     """
     codigo = reglas.codigo_vigente(solicitud, instante)
     objetivo = float(reglas.OBJETIVO_MIN[codigo])
-    traslado = forzar_traslado or reglas.posible_traslado(solicitud.motivo_consulta,
-                                                          solicitud.discriminador)
+    traslado = forzar_traslado or solo_traslado or reglas.posible_traslado(
+        solicitud.motivo_consulta, solicitud.discriminador)
+    if instante_referencia is not None and not solo_traslado:
+        raise ValueError("instante_referencia solo se admite con solo_traslado=True")
     if instante < solicitud.hora_solicitud:
         raise ValueError("El instante de cálculo es anterior a la hora de solicitud "
                          f"({instante} < {solicitud.hora_solicitud})")
     if minutos_decision < 0:
         raise ValueError(f"minutos_decision no puede ser negativo ({minutos_decision})")
-    base_min = (instante - solicitud.hora_solicitud).total_seconds() / 60 + minutos_decision
+    origen_medida = instante_referencia or solicitud.hora_solicitud
+    if instante_referencia is not None and not (
+            solicitud.hora_solicitud <= instante_referencia <= instante):
+        raise ValueError("instante_referencia debe estar entre la solicitud y el instante de cálculo")
+    base_min = (instante - origen_medida).total_seconds() / 60 + minutos_decision
+    desfase_min = (origen_medida - solicitud.hora_solicitud).total_seconds() / 60
+    desde = "la reclasificación" if instante_referencia is not None else "la solicitud"
 
     candidatas: list[Asignacion] = []
     estabilizacion: list[Asignacion] = []  # VMD en 01/02: solo dentro de R04 o como apoyo D07
     descartadas: list[Descarte] = []
     for est in flota:
-        r = _evaluar_movil(est, solicitud, codigo, traslado, instante, base_min, catalogo)
+        r = _evaluar_movil(est, solicitud, codigo, traslado, instante, base_min, catalogo,
+                           solo_traslado)
         if isinstance(r, Descarte):
             descartadas.append(r)
+            continue
+        r.desde_solicitud_min = r.llegada_min + desfase_min
+        if solo_traslado and r.tipo_movil not in reglas.TIPOS_AMBULANCIA:
+            descartadas.append(Descarte(r.id_movil, r.tipo_movil,
+                                        "necesidad de traslado: solo ambulancias (R03)"))
         elif r.preferencia == reglas.SOLO_ESTABILIZACION:
             estabilizacion.append(r)
         else:
             candidatas.append(r)
 
     ordenadas = _ordenar(candidatas, objetivo)
-    alternativas = [_alternativa([a], objetivo, marcas) for a, marcas in ordenadas]
+    rol_unica = reglas.ROL_TRASLADO if solo_traslado else None
+    alternativas = [_alternativa([replace(a, rol=rol_unica) if rol_unica else a], objetivo, marcas,
+                                 desde=desde)
+                    for a, marcas in ordenadas]
 
     # R04 (solo 01/02)
     mejor_vmd = min(estabilizacion, key=lambda a: (a.llegada_min, *_clave_desempate(a)),

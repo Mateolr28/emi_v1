@@ -41,8 +41,8 @@ def foto_flota(id_escenario: str, minuto: float, ruta: Path | str | None = None)
     Resta el tiempo transcurrido a min_para_liberarse (si llega a 0 la móvil pasa a
     DISPONIBLE en su zona actual) y aplica los eventos MOVIL_LIBERADA con minuto <= dado.
 
-    Limitación (pendiente para F3): no simula asignaciones previas ni deja móviles
-    EN_RUTA (el estado EN_RUTA no se genera aquí).
+    Limitación: no simula asignaciones previas ni deja móviles EN_RUTA; eso lo hace el
+    simulador secuencial de `app.banco` (F3).
     """
     base = _ruta(ruta)
     liberadas = {e["id_movil"] for e in leer_csv(base / "eventos.csv")

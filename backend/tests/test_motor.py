@@ -469,3 +469,61 @@ def test_catalogo_activo_se_normaliza():
     from app.catalogo import _a_bool
     assert all(_a_bool(v) for v in ("True", "true", " 1 ", "Sí", "si", "SI"))
     assert not any(_a_bool(v) for v in ("False", "0", "no", ""))
+
+
+# ------------------------------------------------- F3: solo_traslado e instante_referencia
+def _cat_tipos():
+    return hacer_catalogo({"V": 8.0, "T": 12.0, "M": 15.0},
+                          tipos={"V": "VMD", "T": "TAB", "M": "TAM"})
+
+
+def test_solo_traslado_descarta_vmd_con_motivo_y_asigna_rol_traslado():
+    rec = recomendar(sol("01"), [libre("V"), libre("T"), libre("M")], INSTANTE, _cat_tipos(),
+                     solo_traslado=True)
+    assert sorted(i[0] for i in ids(rec)) == ["M", "T"]
+    assert all(len(alt.asignaciones) == 1 for alt in rec.alternativas)  # sin R04 ni D07
+    assert all(a.rol == "TRASLADO" for alt in rec.alternativas for a in alt.asignaciones)
+    assert all(alt.apoyo_sugerido is None for alt in rec.alternativas)
+    vmd = next(d for d in rec.descartadas if d.id_movil == "V")
+    assert "solo ambulancias" in vmd.motivo
+    assert rec.posible_traslado
+
+
+def test_solo_traslado_codigo_07_tab_queda_permitida():
+    # sin solo_traslado y sin indicio de traslado, TAB en un 07 es NO_RECOMENDADA
+    normal = recomendar(sol("07"), [libre("T")], INSTANTE, _cat_tipos())
+    assert normal.alternativas[0].asignaciones[0].preferencia == "NO_RECOMENDADA"
+    rec = recomendar(sol("07"), [libre("T")], INSTANTE, _cat_tipos(), solo_traslado=True)
+    assert rec.alternativas[0].asignaciones[0].preferencia == "PERMITIDA"
+
+
+@pytest.mark.parametrize("codigo,id_amb", [("03", "M"), ("06", "M"), ("06", "T")])
+def test_solo_traslado_tam_y_tab_nunca_son_no_permitidas(codigo, id_amb):
+    # En 03 la TAM y en 06 las ambulancias no se permiten como primera respuesta, pero una
+    # necesidad de traslado debe aceptarlas (quedan NO_RECOMENDADA).
+    flota = [libre(id_amb)]
+    normal = recomendar(sol(codigo), flota, INSTANTE, _cat_tipos())
+    assert not normal.alternativas and "no permitido" in normal.descartadas[0].motivo
+    rec = recomendar(sol(codigo), flota, INSTANTE, _cat_tipos(), solo_traslado=True)
+    asig = rec.alternativas[0].asignaciones[0]
+    assert asig.id_movil == id_amb and asig.preferencia == "NO_RECOMENDADA"
+
+
+def test_instante_referencia_mide_la_llegada_desde_la_reclasificacion():
+    referencia = INSTANTE - timedelta(minutes=10)
+    rec = recomendar(sol("01", antes_min=30), [libre("T")], INSTANTE, _cat_tipos(),
+                     solo_traslado=True, instante_referencia=referencia)
+    a = rec.alternativas[0].asignaciones[0]
+    assert a.llegada_min == pytest.approx(10 + 12.0)          # desde la reclasificación
+    assert a.desde_solicitud_min == pytest.approx(30 + 12.0)  # desde la solicitud
+    assert rec.alternativas[0].llegada_primera_min == pytest.approx(22.0)
+    sin_ref = recomendar(sol("01", antes_min=30), [libre("T")], INSTANTE, _cat_tipos(),
+                         solo_traslado=True)
+    b = sin_ref.alternativas[0].asignaciones[0]
+    assert b.llegada_min == b.desde_solicitud_min == pytest.approx(42.0)
+
+
+def test_instante_referencia_sin_solo_traslado_es_error():
+    with pytest.raises(ValueError, match="solo_traslado"):
+        recomendar(sol("01", antes_min=30), [libre("T")], INSTANTE, _cat_tipos(),
+                   instante_referencia=INSTANTE - timedelta(minutes=10))
