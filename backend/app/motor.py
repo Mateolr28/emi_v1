@@ -85,7 +85,7 @@ def fmt(x: float) -> str:
 
 # ---------------------------------------------------------------- candidatas
 
-def _evaluar_movil(est: EstadoMovil, solicitud: Solicitud, codigo: str, traslado: bool,
+def evaluar_movil(est: EstadoMovil, solicitud: Solicitud, codigo: str, traslado: bool,
                    instante: datetime, base_min: float, cat: Catalogo,
                    solo_traslado: bool = False) -> Asignacion | Descarte:
     info = cat.moviles.get(est.id_movil)
@@ -143,6 +143,9 @@ def _evaluar_movil(est: EstadoMovil, solicitud: Solicitud, codigo: str, traslado
     return Asignacion(est.id_movil, tipo, rol, est.id_zona_actual, est.estado, pref, espera,
                       salida, viaje, distancia, base_min + espera + viaje, costo,
                       cat.carga_historica(est.id_movil, instante), advertencias)
+
+
+_evaluar_movil = evaluar_movil  # alias histórico (lo importan el simulador y las pruebas)
 
 
 # ------------------------------------------------------------------ ordenar
@@ -290,6 +293,23 @@ def _aplicar_d03(alt: Alternativa, cobertura: dict[str, set[str]]) -> None:
 
 # ------------------------------------------------------------------ público
 
+def evaluar_plan(asignaciones: list[Asignacion], objetivo: float, flota: list[EstadoMovil],
+                 catalogo: Catalogo, instante: datetime, desde: str = "la solicitud"
+                 ) -> Alternativa:
+    """Evalúa con la fórmula del motor un plan elegido por la persona (ya evaluadas sus móviles
+    con `evaluar_movil`). Dos móviles = plan R04 (VMD primero, con rol PRIMER_RESPONDIENTE, y la
+    ambulancia); una VMD con ese rol sola = R04 con ambulancia pendiente; si no, una sola móvil.
+    Aplica D03, D08 y R06 igual que `recomendar`. La posición queda en 0."""
+    if len(asignaciones) == 2:
+        alt = _plan_r04(asignaciones[0], [asignaciones[1]], objetivo)
+    elif asignaciones and asignaciones[0].rol == reglas.ROL_PRIMER_RESPONDIENTE:
+        alt = _plan_r04(asignaciones[0], [], objetivo)
+    else:
+        alt = _alternativa(list(asignaciones), objetivo, [], desde=desde)
+    _aplicar_d03(alt, _cobertura_alta(flota, catalogo, instante))
+    return alt
+
+
 def recomendar(solicitud: Solicitud, flota: list[EstadoMovil], instante: datetime,
                catalogo: Catalogo, minutos_decision: float = 0.0,
                forzar_traslado: bool = False, solo_traslado: bool = False,
@@ -331,8 +351,8 @@ def recomendar(solicitud: Solicitud, flota: list[EstadoMovil], instante: datetim
     estabilizacion: list[Asignacion] = []  # VMD en 01/02: solo dentro de R04 o como apoyo D07
     descartadas: list[Descarte] = []
     for est in flota:
-        r = _evaluar_movil(est, solicitud, codigo, traslado, instante, base_min, catalogo,
-                           solo_traslado)
+        r = evaluar_movil(est, solicitud, codigo, traslado, instante, base_min, catalogo,
+                          solo_traslado)
         if isinstance(r, Descarte):
             descartadas.append(r)
             continue

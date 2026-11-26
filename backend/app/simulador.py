@@ -147,6 +147,18 @@ class Simulador:
                 flota.append(mov.estado_en(m))
         return flota, extra
 
+    def flota_para_motor(self, m: float) -> tuple[list[EstadoMovil], list[Descarte]]:
+        """Versión pública de `_flota_para_motor` (flota ofrecida y reservadas descartadas)."""
+        return self._flota_para_motor(m)
+
+    def recomendar_en(self, id_solicitud: str, m: float, **kw) -> Recomendacion:
+        """Versión pública de `_recomendar` para una solicitud del escenario."""
+        return self._recomendar(self.solicitudes[id_solicitud], m, **kw)
+
+    def plan_de(self, id_solicitud: str) -> Recomendacion | None:
+        """Última recomendación completa hecha para la solicitud en un punto principal (su plan)."""
+        return self._planes.get(id_solicitud)
+
     def _recomendar(self, sol: Solicitud, m: float, **kw) -> Recomendacion:
         flota, extra = self._flota_para_motor(m)
         rec = recomendar(sol, flota, self._instante(m), self.cat, **kw)
@@ -320,6 +332,30 @@ class Simulador:
                 self._redecidir_cola(m)
         return self.resultados
 
+    def avanzar_hasta_punto(self, id_solicitud: str, orden: int) -> tuple[dict[str, str], float]:
+        """Deja el estado justo ANTES del punto de decisión (id_solicitud, orden) de la fila de
+        referencia: hitos anteriores completos; en su minuto, los eventos y las decisiones previas
+        (orden R01) ya aplicadas, pero no ésta. Devuelve (fila de referencia, minuto). Después de
+        llamarlo no se debe seguir avanzando el simulador. KeyError si el punto no existe."""
+        objetivo = next(((m, f) for m, filas in self._decisiones.items() for f in filas
+                         if f["id_solicitud"] == id_solicitud and int(f["orden_movil"]) == orden),
+                        None)
+        if objetivo is None:
+            raise KeyError(f"Punto de decisión desconocido: {id_solicitud} orden {orden}")
+        m, fila = objetivo
+        self.ejecutar(hasta=m - 1e-6)  # solo los hitos estrictamente anteriores
+        # `if` y no `while`: tras ejecutar(hasta=m-1e-6) solo puede quedar el hito de este minuto
+        # (los minutos del escenario son distintos y distan más que 1e-6).
+        if self._pos < len(self._minutos) and self._minutos[self._pos] <= m + EPS:
+            self._pos += 1  # el hito de este minuto se consume aquí, a medias
+            for e in self._eventos.get(m, []):
+                self._aplicar_evento(e, m)
+            for previa in self._ordenar_decisiones(m):
+                if previa is fila:
+                    break
+                self.resultados.append(self._decidir(previa, m))
+        return fila, m
+
     def _ordenar_decisiones(self, m: float) -> list[dict[str, str]]:
         """R01 entre solicitudes distintas del mismo minuto; luego orden de la móvil."""
         filas = self._decisiones.get(m, [])
@@ -415,6 +451,8 @@ class Simulador:
                           self.cat.carga_historica(id_movil, instante),
                           [f"calculada fuera de las reglas del motor: {r.motivo}"],
                           base_min + espera + viaje + desfase), None
+
+    evaluar_referencia = _evaluar_referencia  # nombre público (usado por la API en la revisión)
 
     def _reevaluar(self, parte: Asignacion, sol: Solicitud, m: float, codigo: str
                    ) -> Asignacion | None:
