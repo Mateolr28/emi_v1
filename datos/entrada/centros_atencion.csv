@@ -1,0 +1,11 @@
+id_destino,nombre,id_zona,nivel_complejidad
+CLI-01,Clínica Ficticia Central,Z-MED-10-01,ALTA
+CLI-02,Hospital Ficticio del Norte,Z-MED-05-01,ALTA
+CLI-03,Clínica Ficticia El Poblado,Z-MED-14-02,ALTA
+CLI-04,Clínica Ficticia Occidente,Z-MED-11-01,MEDIA
+CLI-05,Hospital Ficticio de Bello,Z-BEL-01,MEDIA
+CLI-06,Clínica Ficticia del Sur,Z-ENV-01,ALTA
+CLI-07,Clínica Ficticia Itagüí,Z-ITA-01,MEDIA
+CLI-08,Unidad Ficticia Belén,Z-MED-16-01,BAJA
+CLI-09,Hospital Ficticio Oriente,Z-MED-08-02,MEDIA
+CLI-10,Unidad Ficticia Caldas,Z-CAL-01,BAJA

@@ -1,0 +1,12 @@
+id_escenario,minuto,tipo_evento,id_solicitud,id_movil,detalle,nueva_clasificacion,escala_manchester_nueva
+ESC-02,10,MOVIL_LIBERADA,,MOV-003,Termina atención previa en La Candelaria,,
+ESC-04,22,MOVIL_LIBERADA,,MOV-013,TAM liberada en Castilla (Hospital Ficticio del Norte),,
+ESC-05,20,MOVIL_LIBERADA,,MOV-017,TAB de Bello termina atención,,
+ESC-06,32,RECLASIFICACION_EN_SITIO,ESC-06-S01,MOV-011,Médico de la VMD encuentra dolor torácico con shock,01,ROJO
+ESC-07,25,RECLASIFICACION_TELEFONICA,ESC-07-S01,,Familiar reporta dificultad respiratoria marcada,02,NARANJA
+ESC-08,20,RECLASIFICACION_EN_SITIO,ESC-08-S01,MOV-006,Dolor torácico descartado; dolor muscular,07,AMARILLO
+ESC-08,28,MOVIL_LIBERADA,ESC-08-S01,MOV-006,TAM liberada sin traslado,,
+ESC-09,70,CANCELACION,ESC-09-S11,,Usuario cancela tras 12 minutos sin asignación,,
+ESC-12,7,REASIGNACION,ESC-12-S01,MOV-004,MOV-004 desviada de S01 a S02,,
+ESC-13,30,MOVIL_LIBERADA,,MOV-007,TAB liberada en El Poblado,,
+ESC-14,9,CANCELACION,ESC-14-S01,MOV-011,Usuario cancela; MOV-011 queda libre en Belén,,

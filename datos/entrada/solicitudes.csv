@@ -1,0 +1,59 @@
+id_escenario,id_solicitud,minuto_llegada,id_zona,comuna,municipio,clasificacion_inicial,descripcion,escala_manchester,motivo_consulta,discriminador
+ESC-01,ESC-01-S01,2,Z-MED-11-03,11 - Laureles-Estadio,Medellín,03,CONSULTA,VERDE,Adulto con mal estado general,Fiebre
+ESC-01,ESC-01-S02,8,Z-MED-16-02,16 - Belén,Medellín,07,PRIORIZADO,AMARILLO,Dolor abdominal en adulto,Dolor moderado
+ESC-01,ESC-01-S03,15,Z-MED-03-01,03 - Manrique,Medellín,02,URGENCIA - 20 MIN,NARANJA,Convulsiones,Convulsión activa o reciente
+ESC-01,ESC-01-S04,27,Z-ENV-02,Envigado,Envigado,03,CONSULTA,VERDE,Dolor de espalda,Dolor leve a moderado reciente
+ESC-01,ESC-01-S05,40,Z-MED-05-02,05 - Castilla,Medellín,06,CONSULTA BANAL,AZUL,Problemas oculares,Ojo rojo sin dolor ni pérdida visual
+ESC-01,ESC-01-S06,52,Z-ITA-02,Itagüí,Itagüí,07,PRIORIZADO,AMARILLO,Caídas,Deformidad o dolor moderado en extremidad
+ESC-02,ESC-02-S01,0,Z-MED-06-02,06 - Doce de Octubre,Medellín,02,URGENCIA - 20 MIN,NARANJA,Asma / disnea,Saturación baja
+ESC-02,ESC-02-S02,4,Z-MED-16-01,16 - Belén,Medellín,07,PRIORIZADO,AMARILLO,Disnea en adulto,Fiebre con dificultad respiratoria leve
+ESC-02,ESC-02-S03,9,Z-MED-14-02,14 - El Poblado,Medellín,03,CONSULTA,VERDE,Adulto con mal estado general,Fiebre
+ESC-02,ESC-02-S04,12,Z-MED-01-02,01 - Popular,Medellín,01,EMERGENCIA - 15 MIN,ROJO,Dolor torácico,Shock
+ESC-02,ESC-02-S05,18,Z-SAB-02,Sabaneta,Sabaneta,07,PRIORIZADO,AMARILLO,Hipertensión,Cifras elevadas con síntomas leves
+ESC-02,ESC-02-S06,25,Z-MED-12-01,12 - La América,Medellín,03,CONSULTA,VERDE,Síntomas respiratorios,Tos y congestión sin dificultad respiratoria
+ESC-02,ESC-02-S07,31,Z-BEL-02,Bello,Bello,02,URGENCIA - 20 MIN,NARANJA,Diabetes,Hipoglicemia
+ESC-02,ESC-02-S08,38,Z-MED-10-01,10 - La Candelaria,Medellín,03,CONSULTA,VERDE,Cefalea,Dolor leve a moderado
+ESC-02,ESC-02-S09,46,Z-MED-13-02,13 - San Javier,Medellín,07,PRIORIZADO,AMARILLO,Heridas,Sangrado no controlable con presión leve
+ESC-02,ESC-02-S10,55,Z-ENV-03,Envigado,Envigado,06,CONSULTA BANAL,AZUL,Síntomas respiratorios,Síntomas leves de resfriado
+ESC-03,ESC-03-S01,0,Z-MED-01-01,01 - Popular,Medellín,01,EMERGENCIA - 15 MIN,ROJO,Dolor torácico,Shock
+ESC-03,ESC-03-S02,2,Z-MED-16-03,16 - Belén,Medellín,01,EMERGENCIA - 15 MIN,ROJO,Disnea en adulto,Respiración inadecuada
+ESC-03,ESC-03-S03,4,Z-BEL-03,Bello,Bello,01,EMERGENCIA - 15 MIN,ROJO,Adulto con alteración de conciencia,Paciente que no responde
+ESC-04,ESC-04-S01,0,Z-MED-03-02,03 - Manrique,Medellín,01,EMERGENCIA - 15 MIN,ROJO,Dolor torácico,Shock
+ESC-04,ESC-04-S02,12,Z-MED-10-03,10 - La Candelaria,Medellín,03,CONSULTA,VERDE,Diarrea y vómitos,Vómito o diarrea sin deshidratación
+ESC-05,ESC-05-S01,0,Z-GIR-01,Girardota,Girardota,02,URGENCIA - 20 MIN,NARANJA,Desmayo / colapso,Alteración de conciencia transitoria
+ESC-06,ESC-06-S01,0,Z-MED-11-03,11 - Laureles-Estadio,Medellín,03,CONSULTA,VERDE,Cefalea,Dolor leve a moderado
+ESC-06,ESC-06-S02,20,Z-MED-12-02,12 - La América,Medellín,07,PRIORIZADO,AMARILLO,Dolor abdominal en adulto,Dolor moderado
+ESC-07,ESC-07-S01,0,Z-MED-09-03,09 - Buenos Aires,Medellín,07,PRIORIZADO,AMARILLO,Disnea en adulto,Fiebre con dificultad respiratoria leve
+ESC-07,ESC-07-S02,6,Z-MED-10-02,10 - La Candelaria,Medellín,03,CONSULTA,VERDE,Problemas urinarios,Disuria
+ESC-07,ESC-07-S03,15,Z-MED-15-01,15 - Guayabal,Medellín,03,CONSULTA,VERDE,Erupciones cutáneas,Prurito
+ESC-08,ESC-08-S01,0,Z-MED-14-03,14 - El Poblado,Medellín,02,URGENCIA - 20 MIN,NARANJA,Dolor torácico,Dolor precordial o cardiaco
+ESC-08,ESC-08-S02,29,Z-MED-14-02,14 - El Poblado,Medellín,01,EMERGENCIA - 15 MIN,ROJO,Paro / colapso,Sin pulso
+ESC-09,ESC-09-S01,0,Z-MED-06-01,06 - Doce de Octubre,Medellín,03,CONSULTA,VERDE,Síntomas respiratorios,Tos y congestión sin dificultad respiratoria
+ESC-09,ESC-09-S02,5,Z-MED-16-02,16 - Belén,Medellín,07,PRIORIZADO,AMARILLO,Disnea en adulto,Fiebre con dificultad respiratoria leve
+ESC-09,ESC-09-S03,9,Z-MED-01-03,01 - Popular,Medellín,03,CONSULTA,VERDE,Síntomas respiratorios,Tos y congestión sin dificultad respiratoria
+ESC-09,ESC-09-S04,14,Z-BEL-01,Bello,Bello,07,PRIORIZADO,AMARILLO,Disnea en adulto,Fiebre con dificultad respiratoria leve
+ESC-09,ESC-09-S05,18,Z-MED-11-01,11 - Laureles-Estadio,Medellín,03,CONSULTA,VERDE,Síntomas respiratorios,Tos y congestión sin dificultad respiratoria
+ESC-09,ESC-09-S06,22,Z-MED-03-03,03 - Manrique,Medellín,02,URGENCIA - 20 MIN,NARANJA,Disnea en adulto,Dificultad respiratoria marcada
+ESC-09,ESC-09-S07,30,Z-ENV-01,Envigado,Envigado,03,CONSULTA,VERDE,Síntomas respiratorios,Tos y congestión sin dificultad respiratoria
+ESC-09,ESC-09-S08,37,Z-MED-13-01,13 - San Javier,Medellín,07,PRIORIZADO,AMARILLO,Disnea en adulto,Fiebre con dificultad respiratoria leve
+ESC-09,ESC-09-S09,45,Z-MED-04-02,04 - Aranjuez,Medellín,03,CONSULTA,VERDE,Adulto con mal estado general,Fiebre
+ESC-09,ESC-09-S10,51,Z-ITA-01,Itagüí,Itagüí,03,CONSULTA,VERDE,Síntomas respiratorios,Tos y congestión sin dificultad respiratoria
+ESC-09,ESC-09-S11,58,Z-MED-14-01,14 - El Poblado,Medellín,06,CONSULTA BANAL,AZUL,Síntomas respiratorios,Síntomas leves de resfriado
+ESC-09,ESC-09-S12,66,Z-MED-07-02,07 - Robledo,Medellín,07,PRIORIZADO,AMARILLO,Disnea en adulto,Fiebre con dificultad respiratoria leve
+ESC-09,ESC-09-S13,75,Z-MED-10-03,10 - La Candelaria,Medellín,03,CONSULTA,VERDE,Síntomas respiratorios,Tos y congestión sin dificultad respiratoria
+ESC-09,ESC-09-S14,84,Z-MED-02-03,02 - Santa Cruz,Medellín,03,CONSULTA,VERDE,Síntomas respiratorios,Tos y congestión sin dificultad respiratoria
+ESC-09,ESC-09-S15,95,Z-SAB-01,Sabaneta,Sabaneta,07,PRIORIZADO,AMARILLO,Disnea en adulto,Fiebre con dificultad respiratoria leve
+ESC-09,ESC-09-S16,108,Z-MED-12-03,12 - La América,Medellín,06,CONSULTA BANAL,AZUL,Síntomas respiratorios,Síntomas leves de resfriado
+ESC-10,ESC-10-S01,0,Z-CAL-01,Caldas,Caldas,02,URGENCIA - 20 MIN,NARANJA,Intoxicación,Ingesta de alto riesgo
+ESC-10,ESC-10-S02,10,Z-COP-01,Copacabana,Copacabana,07,PRIORIZADO,AMARILLO,Caídas,Deformidad o dolor moderado en extremidad
+ESC-10,ESC-10-S03,35,Z-MED-06-03,06 - Doce de Octubre,Medellín,01,EMERGENCIA - 15 MIN,ROJO,Adulto con alteración de conciencia,Paciente que no responde
+ESC-10,ESC-10-S04,60,Z-EST-01,La Estrella,La Estrella,03,CONSULTA,VERDE,Adulto con mal estado general,Fiebre
+ESC-11,ESC-11-S01,0,Z-MED-15-02,15 - Guayabal,Medellín,01,EMERGENCIA - 15 MIN,ROJO,Hemorragia,Hemorragia exanguinante
+ESC-11,ESC-11-S02,1,Z-MED-15-02,15 - Guayabal,Medellín,02,URGENCIA - 20 MIN,NARANJA,Cefalea,Inicio súbito y dolor intenso
+ESC-11,ESC-11-S03,2,Z-MED-15-02,15 - Guayabal,Medellín,07,PRIORIZADO,AMARILLO,Caídas,Deformidad o dolor moderado en extremidad
+ESC-12,ESC-12-S01,0,Z-MED-08-02,08 - Villa Hermosa,Medellín,03,CONSULTA,VERDE,Problemas en extremidades,Dolor leve tras torcedura
+ESC-12,ESC-12-S02,6,Z-MED-08-01,08 - Villa Hermosa,Medellín,02,URGENCIA - 20 MIN,NARANJA,Dolor torácico,Dolor precordial o cardiaco
+ESC-13,ESC-13-S01,0,Z-MED-14-03,14 - El Poblado,Medellín,02,URGENCIA - 20 MIN,NARANJA,Dolor torácico,Dolor precordial o cardiaco
+ESC-13,ESC-13-S02,10,Z-ENV-03,Envigado,Envigado,02,URGENCIA - 20 MIN,NARANJA,Desmayo / colapso,Alteración de conciencia transitoria
+ESC-14,ESC-14-S01,0,Z-MED-16-03,16 - Belén,Medellín,07,PRIORIZADO,AMARILLO,Dolor abdominal en adulto,Dolor moderado
+ESC-14,ESC-14-S02,5,Z-MED-15-01,15 - Guayabal,Medellín,03,CONSULTA,VERDE,Problemas urinarios,Disuria

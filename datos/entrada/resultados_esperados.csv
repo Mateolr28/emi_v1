@@ -1,0 +1,7 @@
+aspecto,situacion_actual,resultado_esperado,como_evaluar
+Tiempo de llegada en casos críticos,"P90 de 01 ≈ 52.9 min, muy por encima del objetivo de 15 min.",Sugerencias de asignación que reduzcan el P90 de 01 y 02 en los escenarios de prueba.,"KPI-01, KPI-02, KPI-03 sobre el histórico y los escenarios 03, 04, 05 y 11."
+Uso de la flota,Algunas móviles se saturan mientras otras del mismo tipo quedan ociosas.,Carga más pareja sin aumentar los tiempos de respuesta.,KPI-05 y KPI-06.
+Costo operativo,No se compara el costo de cada alternativa al asignar.,"Mostrar al despachador el costo y el tiempo estimado de cada alternativa, y escoger la mejor combinación.",KPI-07 y KPI-08 frente a decision_despachador.
+Cobertura futura,No se anticipa qué zona queda descubierta tras una asignación.,Advertir cuando una asignación deja una zona sin ambulancia cercana.,"Escenarios 08, 09, 10 y 13."
+Casos sin ambulancia,La decisión de enviar VMD a estabilizar depende del criterio del despachador.,Recomendar cuándo enviar VMD primero y qué ambulancia preasignar.,"KPI-10 y escenarios 04, 05, 12 y 13."
+Consistencia,La calidad de la decisión varía según el despachador y la carga del momento.,Recomendación explicable: por qué se sugiere cada móvil.,Revisión con el acompañante de operación en la hackatón 3.
