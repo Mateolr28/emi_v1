@@ -1,0 +1,131 @@
+import { etiquetaEstado, etiquetaRol } from '../etiquetas'
+import { cop, kilometros, minutos, textoMargen } from '../formato'
+import type { Alternativa, Asignacion, Caso } from '../tipos'
+import { nombreZona, sustituirZonas, type MapaZonas } from '../zonas'
+
+interface Props {
+  alt: Alternativa
+  caso: Caso
+  zonas: MapaZonas
+  seleccionada: boolean
+  deshabilitada: boolean
+  onSeleccionar: () => void
+}
+
+function esAmbulancia(a: Asignacion) {
+  return a.tipo_movil === 'TAM' || a.tipo_movil === 'TAB'
+}
+
+export default function TarjetaAlternativa({
+  alt,
+  caso,
+  zonas,
+  seleccionada,
+  deshabilitada,
+  onSeleccionar,
+}: Props) {
+  const esR04 = alt.reglas.includes('R04') && alt.moviles.length === 2
+  const vmd = alt.moviles.find((m) => m.tipo_movil === 'VMD')
+  const amb = alt.moviles.find(esAmbulancia)
+  const km = alt.moviles.reduce((s, m) => s + m.distancia_km, 0)
+  const advertencias = Array.from(
+    new Set([...alt.advertencias, ...alt.moviles.flatMap((m) => m.advertencias)]),
+  )
+  const desde = caso.medido_desde === 'la reclasificación' ? 'la reclasificación' : 'la solicitud'
+  return (
+    <article className={`tarjeta${seleccionada ? ' seleccionada' : ''}`}>
+      <header className="tarjeta-cabecera">
+        <h3>Alternativa {alt.posicion}</h3>
+        <span className="insignias">
+          {alt.reglas.map((r) => (
+            <span key={r} className="insignia regla" title={`Regla ${r}`}>
+              {r}
+            </span>
+          ))}
+        </span>
+      </header>
+
+      {esR04 && vmd && amb ? (
+        <div className="r04">
+          <p className="r04-linea">
+            <strong>1.º {vmd.id_movil}</strong> ({vmd.tipo_movil}, {etiquetaRol(vmd.rol)}) llega en{' '}
+            <strong>{minutos(vmd.llegada_min)}</strong>
+          </p>
+          <p className="r04-linea">
+            <strong>2.º {amb.id_movil}</strong> ({amb.tipo_movil}, {etiquetaRol(amb.rol)}) llega en{' '}
+            <strong>{minutos(alt.llegada_ambulancia_min ?? amb.llegada_min)}</strong>
+            {amb.espera_min > 0 && <> · espera de {minutos(amb.espera_min)} hasta liberarse</>}
+          </p>
+          {alt.ventaja_r04_min !== null && (
+            <p className="r04-linea">
+              La VMD llega {minutos(alt.ventaja_r04_min)} antes que la ambulancia.
+            </p>
+          )}
+        </div>
+      ) : (
+        <ul className="moviles-tarjeta">
+          {alt.moviles.map((m) => (
+            <li key={m.id_movil}>
+              <strong>{m.id_movil}</strong> ({m.tipo_movil}) · {etiquetaRol(m.rol)}
+              <br />
+              <span className="detalle">
+                {etiquetaEstado(m.estado)} en {nombreZona(m.zona_origen, zonas)}
+                {m.espera_min > 0 && <> · espera de {minutos(m.espera_min)} hasta liberarse</>}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <dl className="cifras">
+        <div>
+          <dt>Llegada desde {desde}</dt>
+          <dd>{minutos(alt.llegada_primera_min)}</dd>
+        </div>
+        <div>
+          <dt>Objetivo</dt>
+          <dd>{minutos(caso.objetivo_min)}</dd>
+        </div>
+        <div>
+          <dt>Distancia</dt>
+          <dd>{kilometros(km)}</dd>
+        </div>
+        <div>
+          <dt>Costo</dt>
+          <dd>{cop(alt.costo_total)}</dd>
+        </div>
+      </dl>
+      <p className={`margen ${alt.cumple ? 'cumple' : 'excede'}`}>{textoMargen(alt)}</p>
+
+      {alt.ambulancia_pendiente && (
+        <p className="nota-advertencia">Ambulancia pendiente de asignar.</p>
+      )}
+      {advertencias.length > 0 && (
+        <ul className="advertencias" aria-label="Advertencias">
+          {advertencias.map((a, i) => (
+            <li key={`${i}-${a}`}>{sustituirZonas(a, zonas)}</li>
+          ))}
+        </ul>
+      )}
+      {alt.apoyo_sugerido && (
+        <p className="nota-apoyo">
+          Apoyo médico (D07): {alt.apoyo_sugerido.id_movil} ({alt.apoyo_sugerido.tipo_movil}) llega
+          en {minutos(alt.apoyo_sugerido.llegada_min)}.
+        </p>
+      )}
+      <p className="explicacion">
+        <span className="explicacion-titulo">Explicación del motor: </span>
+        {sustituirZonas(alt.explicacion, zonas)}
+      </p>
+      <button
+        type="button"
+        className={seleccionada ? 'boton-secundario activo' : 'boton-secundario'}
+        aria-pressed={seleccionada}
+        disabled={deshabilitada}
+        onClick={onSeleccionar}
+      >
+        {seleccionada ? 'Elegida' : `Elegir alternativa ${alt.posicion}`}
+      </button>
+    </article>
+  )
+}

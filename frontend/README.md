@@ -1,32 +1,56 @@
-# React + TypeScript + Vite
+# Torre de despacho: frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Interfaz web (React + Vite + TypeScript) de la **demo académica con datos ficticios**: una
+torre de despacho que recomienda móviles, mientras la persona decide. Todo el texto de la
+interfaz está en español y la barra superior lleva el rótulo «Demo académica con datos ficticios».
 
-Currently, two official plugins are available:
+## Requisitos
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- Node.js reciente y `npm`.
+- La API del backend en marcha (Python, FastAPI) en `http://127.0.0.1:8000`.
+- **Internet para el mapa**: las teselas del mapa base vienen de OpenStreetMap
+  (`tile.openstreetmap.org`). Sin conexión la aplicación funciona, pero el mapa se ve sin fondo;
+  la misma información está en las tablas de flota. Es el único servicio externo.
 
-## React Compiler
+## Arranque
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+1. API (desde la raíz del repositorio, con el entorno `.venv`):
 
-## Expanding the Oxlint configuration
+   ```powershell
+   .\.venv\Scripts\python.exe -m uvicorn app.api:app --app-dir backend --port 8000
+   ```
 
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
+   Use un solo worker. Más detalles en `backend/README.md`.
 
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+2. Web (desde `frontend/`):
+
+   ```powershell
+   npm install
+   npm run dev
+   ```
+
+   Abre `http://localhost:5173`. El puerto es fijo (`strictPort`): si está ocupado, Vite falla
+   en lugar de elegir otro, porque el CORS de la API solo admite el 5173.
+
+### Proxy
+
+En desarrollo, Vite reenvía `/api` a `http://127.0.0.1:8000` (ver `vite.config.ts`), así que el
+frontend usa rutas relativas (`/api/...`). Para otro puerto de la API, cambie el proxy.
+
+## Pruebas y comprobaciones
+
+```powershell
+npm test        # Vitest + Testing Library (jsdom), con fetch y mapa simulados
+npm run lint    # Oxlint
+npm run build   # tsc -b y compilación de producción
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+## Notas de comportamiento
+
+- **Sesión**: cada pestaña tiene un `id_sesion` (sessionStorage) y una marca en `window.name`
+  para no compartirlo con una pestaña duplicada. Las decisiones de la sesión se guardan también
+  en sessionStorage: permiten reabrir un punto ya decidido en solo lectura y reintentar un envío
+  incierto tras recargar.
+- **Envío de la decisión**: si no se sabe si el servidor guardó (sin conexión, tiempo agotado,
+  5xx), solo se permite «Reintentar» con el cuerpo idéntico; el servidor es idempotente.
+- **Modalidad**: solo se cambia desde la cola, sin caso abierto.
