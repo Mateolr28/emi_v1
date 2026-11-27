@@ -4,7 +4,7 @@ Todos los intervalos son semiabiertos [inicio, fin) en minutos del escenario (co
 bordes), de modo que un cambio de estado exactamente en el minuto `m` ya es visible en `m`.
 
 Supuesto rotulado: la duración operativa (llegada -> liberación) es la mediana histórica de
-`participaciones.csv` por (tipo de móvil, clasificación), no un modelo (el modelo IA vendrá en F7).
+`participaciones.csv` por (tipo de móvil, clasificación), no un modelo (el modelo IA de duración, F7, solo alimenta la simulación de turno).
 Demo académica con datos ficticios.
 """
 import statistics
@@ -21,7 +21,7 @@ from app.reglas import EPS
 LIBRES = ("DISPONIBLE", "RETORNANDO")
 OCUPADOS = ("EN_ATENCION", "EN_TRASLADO")
 
-SUPUESTO_DURACION = "mediana histórica, no modelo (el modelo IA vendrá en F7)"
+SUPUESTO_DURACION = "mediana histórica, no modelo (el modelo IA de duración solo alimenta la simulación de turno)"
 
 # Resultados de MovilSim.liberar
 LIBERADA, YA_LIBRE, NO_APLICA = "liberada", "ya_libre", "no_aplica"

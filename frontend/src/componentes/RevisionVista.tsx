@@ -1,6 +1,26 @@
 import { etiquetaRol } from '../etiquetas'
 import { cop, kilometros, minutos, textoDiferencia } from '../formato'
-import type { Revision } from '../tipos'
+import type { EvaluacionReferencia, Revision } from '../tipos'
+import InsigniaIA from './InsigniaIA'
+
+/** Cómo se evaluó la referencia: con el viaje del modelo IA o con la fórmula (según el servidor). */
+function TextoEvaluacion({ e, hoja }: { e: EvaluacionReferencia; hoja?: number }) {
+  const porModelo = e.estimador_viaje === 'modelo'
+  return (
+    <p className="detalle">
+      {porModelo ? (
+        <>
+          Evaluada con el motor: viaje por modelo IA {minutos(e.viaje_min)} (fórmula{' '}
+          {minutos(e.viaje_formula_min)}) <InsigniaIA a={e} />
+        </>
+      ) : (
+        <>Evaluada con el motor: viaje con la fórmula {minutos(e.viaje_min)}</>
+      )}
+      {' · '}llegada {minutos(e.llegada_min)}
+      {hoja !== undefined && <> (hoja histórica: {minutos(hoja)})</>}
+    </p>
+  )
+}
 
 const si = (v: boolean | null | undefined) => (v === null || v === undefined ? '—' : v ? 'Sí' : 'No')
 
@@ -14,12 +34,7 @@ export default function RevisionVista({ revision }: { revision: Revision }) {
         {revision.referencia.map((r) => (
           <li key={`${r.orden}-${r.id_movil}`}>
             <strong>{r.id_movil}</strong> ({r.tipo_movil}) · {etiquetaRol(r.rol)}
-            {r.evaluacion && (
-              <p className="detalle">
-                Evaluada con la fórmula del motor: llegada {minutos(r.evaluacion.llegada_min)}
-                {r.tiempo_hoja_min !== undefined && <> (hoja histórica: {minutos(r.tiempo_hoja_min)})</>}
-              </p>
-            )}
+            {r.evaluacion && <TextoEvaluacion e={r.evaluacion} hoja={r.tiempo_hoja_min} />}
             {r.nota_evaluacion && (
               <p className="nota-advertencia">Nota sobre la evaluación: {r.nota_evaluacion}</p>
             )}
@@ -81,8 +96,10 @@ export default function RevisionVista({ revision }: { revision: Revision }) {
         </tbody>
       </table>
       <p className="detalle">
-        La referencia se evalúa con la misma fórmula del motor sobre el estado de este punto.
+        La referencia se evalúa con el mismo motor sobre el estado de este punto (el estado del
+        escenario se reconstruye siempre con la fórmula).
       </p>
+      <p className="detalle">La hoja histórica se calculó con la fórmula valle × factor.</p>
     </section>
   )
 }

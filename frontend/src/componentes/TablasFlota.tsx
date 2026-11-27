@@ -3,6 +3,7 @@ import { etiquetaEstado } from '../etiquetas'
 import { cop, kilometros, minutos } from '../formato'
 import type { Caso } from '../tipos'
 import { nombreZona, sustituirZonas, type MapaZonas } from '../zonas'
+import InsigniaIA from './InsigniaIA'
 
 type Pestana = 'flota' | 'elegibles' | 'descartadas'
 
@@ -113,6 +114,7 @@ export default function TablasFlota({ caso, zonas }: Props) {
                 <th>Tipo</th>
                 <th>Estado</th>
                 <th>Zona de origen</th>
+                <th className="num">Viaje</th>
                 <th className="num">Llegada</th>
                 <th className="num">Distancia</th>
                 <th className="num">Costo</th>
@@ -125,6 +127,9 @@ export default function TablasFlota({ caso, zonas }: Props) {
                   <td>{e.tipo_movil}</td>
                   <td>{etiquetaEstado(e.estado)}</td>
                   <td>{nombreZona(e.zona_origen, zonas)}</td>
+                  <td className="num">
+                    {minutos(e.viaje_min)} <InsigniaIA a={e} />
+                  </td>
                   <td className="num">{minutos(e.llegada_min)}</td>
                   <td className="num">{kilometros(e.distancia_km)}</td>
                   <td className="num">{cop(e.costo)}</td>
@@ -132,7 +137,7 @@ export default function TablasFlota({ caso, zonas }: Props) {
               ))}
               {caso.elegibles.length === 0 && (
                 <tr>
-                  <td colSpan={7}>No hay móviles elegibles en este punto.</td>
+                  <td colSpan={8}>No hay móviles elegibles en este punto.</td>
                 </tr>
               )}
             </tbody>

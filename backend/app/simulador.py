@@ -64,7 +64,7 @@ class Simulador:
         self.politica = politica
         self._lado = "ref" if politica == "referencia" else "motor"  # lado que se aplica al estado
         base = Path(ruta) if ruta else RUTA_ENTRADA
-        self.cat = catalogo or cargar_catalogo(base)
+        self.cat = catalogo or cargar_catalogo(base, "formula")  # F7: sin IA por defecto
         self.duraciones = duraciones or calcular_duraciones(base)
         self.inicio = inicio_escenario(id_escenario, base)
 
@@ -142,17 +142,21 @@ class Simulador:
         """Versión pública de `_flota_para_motor` (flota ofrecida y reservadas descartadas)."""
         return self._flota_para_motor(m)
 
-    def recomendar_en(self, id_solicitud: str, m: float, **kw) -> Recomendacion:
-        """Versión pública de `_recomendar` para una solicitud del escenario."""
-        return self._recomendar(self.solicitudes[id_solicitud], m, **kw)
+    def recomendar_en(self, id_solicitud: str, m: float, catalogo: Catalogo | None = None,
+                      **kw) -> Recomendacion:
+        """Versión pública de `_recomendar` para una solicitud del escenario. `catalogo` (F7)
+        evalúa el punto con otro catálogo (p. ej. con el estimador configurado) sin tocar el
+        estado reconstruido, que usa el del simulador."""
+        return self._recomendar(self.solicitudes[id_solicitud], m, catalogo, **kw)
 
     def plan_de(self, id_solicitud: str) -> Recomendacion | None:
         """Última recomendación completa hecha para la solicitud en un punto principal (su plan)."""
         return self._planes.get(id_solicitud)
 
-    def _recomendar(self, sol: Solicitud, m: float, **kw) -> Recomendacion:
+    def _recomendar(self, sol: Solicitud, m: float, catalogo: Catalogo | None = None,
+                    **kw) -> Recomendacion:
         flota, extra = self._flota_para_motor(m)
-        rec = recomendar(sol, flota, self._instante(m), self.cat, **kw)
+        rec = recomendar(sol, flota, self._instante(m), catalogo or self.cat, **kw)
         rec.descartadas.extend(extra)
         return rec
 
@@ -400,17 +404,20 @@ class Simulador:
 
     # --------------------------------------------------------- referencia (despachador)
     def _evaluar_referencia(self, id_movil: str, sol: Solicitud, m: float, codigo: str,
-                            instante_ref: datetime | None, solo_traslado: bool = False
+                            instante_ref: datetime | None, solo_traslado: bool = False,
+                            catalogo: Catalogo | None = None
                             ) -> tuple[Asignacion | None, str | None]:
-        """La móvil de referencia con la misma fórmula del motor y el mismo estado.
+        """La móvil de referencia con el mismo motor y el mismo estado. `catalogo` (F7) fija el
+        estimador del viaje de esta evaluación (por defecto el del simulador: la fórmula).
         Devuelve (asignación, None) o (None, motivo) si no se puede evaluar (nunca inventa 0)."""
+        cat = catalogo or self.cat
         est = self.moviles[id_movil].estado_en(m)
         instante = self._instante(m)
         origen = instante_ref or sol.hora_solicitud
         base_min = (instante - origen).total_seconds() / 60
         traslado = solo_traslado or reglas.posible_traslado(sol.motivo_consulta, sol.discriminador)
         try:
-            r = _evaluar_movil(est, sol, codigo, traslado, instante, base_min, self.cat,
+            r = _evaluar_movil(est, sol, codigo, traslado, instante, base_min, cat,
                                solo_traslado)
         except KeyError as exc:
             return None, f"dato faltante ({exc})"
@@ -419,8 +426,8 @@ class Simulador:
             r.desde_solicitud_min = r.llegada_min + desfase
             return r, None
         # El motor la descartaría: se calcula igual con la fórmula (sin sus reglas) y se advierte.
-        info = self.cat.moviles.get(id_movil)
-        par = self.cat.matriz.get((est.id_zona_actual, sol.id_zona))
+        info = cat.moviles.get(id_movil)
+        par = cat.matriz.get((est.id_zona_actual, sol.id_zona))
         if info is None or par is None:
             return None, f"ruta o móvil sin datos ({r.motivo})"
         espera = 0.0
@@ -430,7 +437,8 @@ class Simulador:
             espera = max(0.0, est.min_para_liberarse)
         salida = instante + timedelta(minutes=espera)
         try:
-            viaje = par[1] * self.cat.factor(salida)
+            viaje, viaje_formula, estimador, motivo_est = cat.estimar_viaje(
+                par[1], par[0], salida, info.tipo_movil, codigo)
         except KeyError:
             return None, "sin factor de tráfico"
         rol = (reglas.ROL_ATENCION_Y_TRASLADO if info.tipo_movil in reglas.TIPOS_AMBULANCIA
@@ -439,9 +447,10 @@ class Simulador:
                           "NO_EVALUADA", espera, salida, viaje, par[0],
                           base_min + espera + viaje,
                           par[0] * info.costo_km + viaje / 60 * info.costo_hora,
-                          self.cat.carga_historica(id_movil, instante),
+                          cat.carga_historica(id_movil, instante),
                           [f"calculada fuera de las reglas del motor: {r.motivo}"],
-                          base_min + espera + viaje + desfase), None
+                          base_min + espera + viaje + desfase, viaje_formula, estimador,
+                          motivo_est), None
 
     evaluar_referencia = _evaluar_referencia  # nombre público (usado por la API en la revisión)
 

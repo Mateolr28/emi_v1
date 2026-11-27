@@ -12,7 +12,7 @@ Dos políticas de propagación del estado (en ambas el motor recomienda en cada 
   «ref» son la referencia evaluada en el estado del motor.
 
 Supuesto rotulado: la duración operativa (llegada -> liberación) es la mediana histórica
-de `participaciones.csv` por (tipo de móvil, clasificación), no un modelo (el modelo IA vendrá en F7).
+de `participaciones.csv` por (tipo de móvil, clasificación), no un modelo (el modelo IA de duración, F7, solo alimenta la simulación de turno).
 Demo académica con datos ficticios: el sistema recomienda, el despachador decide.
 
 Uso (desde backend/): python -m app.banco [--politica referencia|motor] [--escenario ESC-04]
@@ -31,6 +31,9 @@ from app.metricas import (APOYO_MEDICO, COLUMNAS, COLUMNAS_RESUMEN, PLAN_AMBULAN
                           ResultadoBanco, ResultadoSolicitud, ResultadoTraslado, escribir_csv,
                           no_atendidas, resumir, tipo_punto, viaje_hoja_recalculado)
 from app.motor import fmt
+
+ROTULO_VIAJE = ("Viaje: fórmula valle × factor (siempre; reproducible y comparable con la hoja); "
+                "el modelo IA de F7 no se usa en el banco")
 from app.simulador import Decision, Necesidad, Simulador  # noqa: F401
 
 
@@ -43,7 +46,7 @@ def ejecutar_banco(politica: str, escenarios: list[str] | None = None,
                    ruta: Path | str | None = None) -> ResultadoBanco:
     """Corre los escenarios pedidos (todos por defecto): puntos, solicitudes y traslados."""
     base = Path(ruta) if ruta else RUTA_ENTRADA
-    cat, dur = cargar_catalogo(base), calcular_duraciones(base)
+    cat, dur = cargar_catalogo(base, "formula"), calcular_duraciones(base)  # siempre fórmula (F7)
     total = ResultadoBanco(politica)
     for esc in escenarios or ids_escenarios(base):
         sim = Simulador(esc, politica, cat, base, dur)
@@ -65,6 +68,7 @@ def imprimir_resumen(resultado: ResultadoBanco) -> None:
     politica = resultado.politica
     print(f"Banco de reproducción - política «{politica}» (demo académica con datos ficticios)")
     print(f"Duración operativa: {SUPUESTO_DURACION}.")
+    print(f"{ROTULO_VIAJE}.")
     print(f"Columnas «ref»: {ROTULO_REF[politica]}."
           + ("" if politica == "referencia" else
              " El resumen principal de comparación es el de la política referencia."))

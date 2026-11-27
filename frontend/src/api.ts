@@ -3,6 +3,7 @@ import type {
   Caso,
   CasoTurno,
   CuerpoDecisionTurno,
+  EstadoModelos,
   EstadoTurno,
   FotoTurno,
   RespuestaDecisionTurno,
@@ -111,6 +112,8 @@ const esRevision = (d: unknown) =>
 
 export const obtenerCatalogo = () =>
   obtener<Catalogo>('/api/catalogo', (d) => esObjeto(d) && Array.isArray(d.zonas))
+export const obtenerModelos = () =>
+  obtener<EstadoModelos>('/api/modelos', (d) => esObjeto(d) && esObjeto(d.viaje) && esObjeto(d.duracion))
 export const obtenerEscenarios = () => obtener<Escenario[]>('/api/escenarios', esLista)
 export const obtenerSolicitudes = (idEscenario: string) =>
   obtener<SolicitudCola[]>(`/api/escenarios/${encodeURIComponent(idEscenario)}/solicitudes`, esLista)

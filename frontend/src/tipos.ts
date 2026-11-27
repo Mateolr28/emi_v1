@@ -66,6 +66,11 @@ export interface Asignacion {
   costo: number
   advertencias: string[]
   desde_solicitud_min: number
+  /** F7: quién estimó el viaje; «modelo» = IA (la fórmula queda en `viaje_formula_min`). */
+  estimador_viaje?: 'formula' | 'modelo'
+  viaje_formula_min?: number | null
+  /** Por qué el modelo no se aplicó a esta móvil (segmento sin mejora, fuera de rango) o «forzado». */
+  estimador_viaje_motivo?: string | null
 }
 
 export interface Elegible extends Omit<Asignacion, 'rol'> {
@@ -339,4 +344,77 @@ export interface CasoTurno extends Caso {
   version: number
   espera_min: number
   duracion_operativa: string
+}
+
+// ---------------------------------------------------------------- modelos IA (F7)
+
+export interface MetricasGrupo {
+  n: number
+  mae_modelo: number
+  mae_referencia: number
+  /** Solo el viaje: híbrido, fórmula, referencia fuerte y si el código usa IA. */
+  mae_hibrido?: number
+  mae_formula?: number
+  mae_mediana_cociente?: number
+  usa_ia?: boolean
+}
+
+export interface SeleccionSegmentos {
+  corte_interno: string
+  n_entrenamiento_interno: number
+  n_validacion_interno: number
+  grupos: Record<
+    string,
+    { codigos: string[]; n: number; mae_modelo: number | null; mae_formula: number | null; activo: boolean }
+  >
+}
+
+export interface ModeloIA {
+  nombre: string
+  activo: boolean
+  /** Por qué está inactivo (null si está activo). */
+  motivo: string | null
+  corte: string | null
+  n_entrenamiento: number | null
+  n_validacion: number | null
+  mae_modelo: number | null
+  mae_referencia: number | null
+  mejora: number | null
+  mejora_pct: number | null
+  referencia: string | null
+  objetivo: string | null
+  variables: string[]
+  por_tipo_movil: Record<string, MetricasGrupo>
+  por_codigo: Record<string, MetricasGrupo>
+  mae_mediana_linea_tiempo_actual: number | null
+  entrenado_en: string | null
+  semilla: number | null
+  version_sklearn: string | null
+  /** Identificador corto del modelo (fecha de entrenamiento + sha256 corto). */
+  id_modelo?: string | null
+  /** Solo el viaje (híbrido por código). */
+  mae_hibrido?: number | null
+  mae_modelo_puro?: number | null
+  mae_formula?: number | null
+  mae_referencia_fuerte?: number | null
+  segmentos_activos?: string[]
+  grupos_activos?: string[]
+  seleccion_segmentos?: SeleccionSegmentos | null
+}
+
+export interface EstadoModelos {
+  modo_viaje: 'formula' | 'modelo' | 'auto'
+  modo_viaje_valor_invalido?: string | null
+  viaje_en_uso: 'formula' | 'modelo'
+  viaje_forzado?: boolean
+  /** Códigos EMI cuyo viaje estima la IA (el resto usa la fórmula). */
+  viaje_segmentos_ia?: string[]
+  viaje_segmentos_formula?: string[]
+  efectos?: string
+  duracion_en_uso: 'mediana' | 'modelo'
+  viaje: ModeloIA
+  duracion: ModeloIA
+  rotulo: string
+  aviso: string
+  alcance: string
 }

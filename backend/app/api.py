@@ -15,6 +15,7 @@ Arranque (desde backend/): ..\\.venv\\Scripts\\python.exe -m uvicorn app.api:app
 """
 import logging
 import uuid
+from contextlib import asynccontextmanager
 from functools import lru_cache
 from typing import Literal
 
@@ -25,8 +26,8 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app import casos, registro, turno, turno_generador
-from app.banco import ejecutar_banco
+from app import casos, modelos, registro, turno, turno_generador
+from app.banco import ROTULO_VIAJE, ejecutar_banco
 from app.catalogo import RUTA_ENTRADA
 from app.escenarios import leer_csv
 from app.metricas import POLITICAS, ROTULO_REF, TRASLADO_ID, resumir
@@ -38,7 +39,18 @@ PATRON_ID = r"^[A-Za-z0-9_.:-]{1,100}$"
 _log = logging.getLogger(__name__)
 ROTULO_LINEA_BASE = "línea base ficticia"
 
-app = FastAPI(title="Despacho de móviles - " + AVISO, version="1")
+@asynccontextmanager
+async def _ciclo_de_vida(_app: FastAPI):
+    """Arranque: carga y precalienta los modelos de IA (F7) para que el primer caso no pague la
+    carga. Si falla no se bloquea el arranque: los modelos quedan inactivos con su motivo."""
+    try:
+        modelos.precalentar()
+    except Exception as exc:  # noqa: BLE001
+        _log.warning("Precalentamiento de modelos omitido: %r", exc)
+    yield
+
+
+app = FastAPI(title="Despacho de móviles - " + AVISO, version="1", lifespan=_ciclo_de_vida)
 app.add_middleware(CORSMiddleware,
                    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
                    allow_methods=["*"], allow_headers=["*"])
@@ -407,12 +419,21 @@ def _resumen_banco(politica: str) -> dict:
             "escenarios": [f for f in filas if f["id_escenario"] not in ("TOTAL", TRASLADO_ID)],
             "total": next(f for f in filas if f["id_escenario"] == "TOTAL"),
             "traslado": next(f for f in filas if f["id_escenario"] == TRASLADO_ID),
-            "aviso": AVISO_BANCO, "rotulo_demo": AVISO}
+            "aviso": AVISO_BANCO, "rotulo_demo": AVISO, "rotulo_viaje": ROTULO_VIAJE}
 
 
 @router.get("/banco/resumen")
 def banco_resumen(politica: Literal["referencia", "motor"] = "referencia"):
     return _resumen_banco(politica)
+
+
+# ----------------------------------------------------------------------- modelos IA
+
+@router.get("/modelos")
+def modelos_ia():
+    """Estado y métricas de los modelos de IA (F7). Solo lectura: se entrena por línea de
+    comandos (`python -m app.entrenamiento`). Nunca falla por un modelo ausente o corrupto."""
+    return modelos.estado_modelos()
 
 
 # --------------------------------------------------------------------- indicadores

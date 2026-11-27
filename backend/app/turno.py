@@ -13,8 +13,12 @@ Reglas del turno
   pendientes o en 300. No llegan llamadas nuevas después de 240.
 - Línea de tiempo de cada móvil como en F3 (`MovilSim`): EN_RUTA -> EN_ATENCION en la zona de la
   llamada -> libre en esa zona. La duración operativa (llegada -> liberación) sale de un
-  `EstimadorDuracion` (por defecto la mediana histórica por (tipo, clasificación): supuesto, no
-  modelo; en F7 se puede enchufar otro estimador con la misma interfaz).
+  `EstimadorDuracion`: el modelo IA de F7 si existe y está activo (MAE de validación mejor que la
+  mediana) o, si no, la mediana histórica por (tipo, clasificación). El rótulo del turno dice cuál.
+- Viaje (F7): a diferencia de los casos del escenario (F4, donde el pasado se reconstruye SIEMPRE con
+  la fórmula), en el turno el estimador configurado (modelo IA activo en sus segmentos, o fórmula)
+  se usa también para aplicar las asignaciones: es el futuro propio de la simulación, no un pasado
+  ya ocurrido. Las móviles se evalúan en lote (una sola predicción por punto).
 - Una decisión pendiente (sin móvil) deja la llamada en la cola con su motivo; se puede decidir
   de nuevo más tarde (el `orden` de la decisión en el registro cuenta los intentos).
 - Si un desvío R06 (o una reserva eliminada) deja a una llamada sin móvil, vuelve a la cola y se
@@ -52,7 +56,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Protocol
 
-from app import casos, reglas, registro, turno_generador
+from app import casos, modelos, reglas, registro, turno_generador
 from app.catalogo import RUTA_ENTRADA
 from app.escenarios import inicio_escenario, leer_csv
 from app.linea_tiempo import LIBRES, MovilSim, flota_para_motor
@@ -67,7 +71,7 @@ PASO_MAX_MIN = 60
 META_R02_MIN = reglas.R02_META_SEG / 60
 AVISO = "Demo académica con datos ficticios"
 CODIGOS = ("01", "02", "07", "03", "06")
-ROTULO_DURACION = "mediana histórica (supuesto; el modelo IA llegará en F7)"
+ROTULO_DURACION = "mediana histórica"
 ROTULO_R02 = ("R02 medido con el reloj simulado (paso de 1–15 min), no con los segundos de "
               "decisión")
 ROTULO_R06 = "la móvil desviada parte desde su zona de origen (aproximación)"
@@ -79,19 +83,33 @@ class ErrorAplicacion(Exception):
 
 
 class EstimadorDuracion(Protocol):
-    """Interfaz para F7: duración operativa (llegada a la zona -> liberación) en minutos."""
+    """Interfaz del estimador de duración (F7: mediana o modelo IA): duración operativa (llegada a la zona -> liberación) en minutos."""
     rotulo: str
 
-    def duracion(self, tipo_movil: str, codigo: str) -> tuple[float, str]:
-        """(minutos, origen del dato)."""
+    def duracion(self, tipo_movil: str, codigo: str, solicitud: reglas.Solicitud | None = None,
+                 llegada: datetime | None = None, municipio: str = "") -> tuple[float, str]:
+        """(minutos, origen del dato). `solicitud`, `llegada` (estimada) y `municipio` son el
+        contexto que usa el modelo IA; la mediana los ignora."""
 
 
 class EstimadorMediana:
     """Mediana histórica por (tipo de móvil, clasificación): supuesto, no modelo."""
     rotulo = ROTULO_DURACION
 
-    def duracion(self, tipo_movil: str, codigo: str) -> tuple[float, str]:
+    def duracion(self, tipo_movil: str, codigo: str, solicitud: reglas.Solicitud | None = None,
+                 llegada: datetime | None = None, municipio: str = "") -> tuple[float, str]:
         return casos._duraciones().de(tipo_movil, codigo)
+
+
+def estimador_por_defecto() -> EstimadorDuracion:
+    """El modelo IA de duración si existe y está activo; si no, la mediana histórica. Solo
+    alimenta la disponibilidad de la simulación (cuándo queda libre cada móvil)."""
+    if modelos.cargar_modelos()["duracion"].activo:
+        try:
+            return modelos.EstimadorDuracionModelo()
+        except Exception as exc:  # nunca romper el turno por la IA
+            _log.warning("No se pudo crear el estimador de duración IA: %r", exc)
+    return EstimadorMediana()
 
 
 @dataclass
@@ -142,7 +160,7 @@ class Turno:
                  llamadas: list[Llamada] | None = None):
         turno_generador.validar_foto(foto)
         self.foto, self.semilla, self.id_turno = foto, semilla, id_turno
-        self.estimador = estimador or EstimadorMediana()
+        self.estimador = estimador or estimador_por_defecto()
         self.inicio = inicio_escenario(foto)
         self._llamadas = (list(llamadas) if llamadas is not None
                           else turno_generador.generar_llamadas(foto, n_llamadas, semilla))
@@ -398,7 +416,10 @@ class Turno:
         for a in ev.asignaciones:
             salida = (a.salida - self.inicio).total_seconds() / 60
             llegada = salida + a.viaje_min
-            dur, _origen = self.estimador.duracion(a.tipo_movil, caso.codigo)
+            zona = casos.zonas().get(sol.id_zona, {})
+            dur, _origen = self.estimador.duracion(
+                a.tipo_movil, caso.codigo, sol, self.inicio + timedelta(minutes=llegada),
+                zona.get("municipio", ""))
             copia = copy.deepcopy(self._moviles[a.id_movil])
             desviada, eliminadas = copia.asignar(self.reloj, salida, llegada, llegada + dur,
                                                  sol.id_zona, sid, caso.codigo)

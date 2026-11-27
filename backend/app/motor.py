@@ -40,6 +40,13 @@ class Asignacion:
     # Llegada medida siempre desde la solicitud (igual a llegada_min salvo que se pida
     # un instante de referencia, p. ej. la reclasificación en sitio).
     desde_solicitud_min: float | None = None
+    # Estimador del viaje (F7): `viaje_min` es el usado; `viaje_formula_min` es siempre
+    # valle × factor y `estimador_viaje` es "formula" o "modelo" (IA).
+    viaje_formula_min: float | None = None
+    estimador_viaje: str = "formula"
+    # Por qué el modelo no se aplicó a esta móvil (segmento sin mejora, fuera de rango) o rótulo
+    # «forzado»; None si no hay nada que decir.
+    estimador_viaje_motivo: str | None = None
 
 
 @dataclass
@@ -135,14 +142,18 @@ def evaluar_movil(est: EstadoMovil, solicitud: Solicitud, codigo: str, traslado:
     distancia, valle = par
     salida = instante + timedelta(minutes=espera)
     try:
-        viaje = valle * cat.factor(salida)  # el factor se aplica una sola vez
+        # El factor se aplica una sola vez; con el modelo IA activo (F7) el viaje es su estimación
+        viaje, viaje_formula, estimador, motivo = cat.estimar_viaje(valle, distancia, salida, tipo,
+                                                                    codigo)
     except KeyError:
         return Descarte(est.id_movil, tipo, "sin factor de tráfico")
     costo = distancia * info.costo_km + (viaje / 60) * info.costo_hora
     rol = reglas.ROL_ATENCION_Y_TRASLADO if tipo in reglas.TIPOS_AMBULANCIA else reglas.ROL_ATENCION
     return Asignacion(est.id_movil, tipo, rol, est.id_zona_actual, est.estado, pref, espera,
                       salida, viaje, distancia, base_min + espera + viaje, costo,
-                      cat.carga_historica(est.id_movil, instante), advertencias)
+                      cat.carga_historica(est.id_movil, instante), advertencias,
+                      viaje_formula_min=viaje_formula, estimador_viaje=estimador,
+                      estimador_viaje_motivo=motivo)
 
 
 _evaluar_movil = evaluar_movil  # alias histórico (lo importan el simulador y las pruebas)
@@ -207,8 +218,12 @@ def _explicar_simple(a: Asignacion, objetivo: float, margen: float,
     txt = f"{a.id_movil} ({a.tipo_movil}) puede salir desde {a.id_zona_origen}"
     if a.espera_min > 0:
         txt += f" tras liberarse en {fmt(a.espera_min)} min"
-    txt += (f"; viaje estimado {fmt(a.viaje_min)} min y llegada {fmt(a.llegada_min)} min "
-            f"desde {desde}")
+    if a.estimador_viaje == "modelo" and a.viaje_formula_min is not None:
+        viaje = (f"viaje estimado por el modelo IA {fmt(a.viaje_min)} min "
+                 f"(fórmula: {fmt(a.viaje_formula_min)} min)")
+    else:
+        viaje = f"viaje estimado {fmt(a.viaje_min)} min"
+    txt += f"; {viaje} y llegada {fmt(a.llegada_min)} min desde {desde}"
     if margen >= 0:
         return txt + f"; cumple el objetivo de {fmt(objetivo)} min"
     return txt + f"; excede el objetivo de {fmt(objetivo)} min en {fmt(-margen)} min"
@@ -288,7 +303,7 @@ def _aplicar_d03(alt: Alternativa, cobertura: dict[str, set[str]]) -> None:
         alt.reglas.append("D03")
         alt.advertencias.append(
             "D03: quedarían sin ambulancia disponible a ≤20 min las zonas de demanda ALTA: "
-            + ", ".join(sin_cobertura))
+            + ", ".join(sin_cobertura) + " (cobertura calculada con la fórmula)")
 
 
 # ------------------------------------------------------------------ público
@@ -350,9 +365,11 @@ def recomendar(solicitud: Solicitud, flota: list[EstadoMovil], instante: datetim
     candidatas: list[Asignacion] = []
     estabilizacion: list[Asignacion] = []  # VMD en 01/02: solo dentro de R04 o como apoyo D07
     descartadas: list[Descarte] = []
-    for est in flota:
-        r = evaluar_movil(est, solicitud, codigo, traslado, instante, base_min, catalogo,
-                          solo_traslado)
+    # Una sola predicción del modelo (N filas) para todas las móviles del punto.
+    resultados = catalogo.en_lote(lambda: [
+        evaluar_movil(est, solicitud, codigo, traslado, instante, base_min, catalogo,
+                      solo_traslado) for est in flota])
+    for r in resultados:
         if isinstance(r, Descarte):
             descartadas.append(r)
             continue

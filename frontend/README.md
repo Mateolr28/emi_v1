@@ -92,3 +92,26 @@ La barra superior tiene dos vistas: «Caso por escenario» y «Simulación de tu
 - **Disposición** (≥1280 px): métricas con resumen y ocupación a la izquierda y la tabla por código a
   la derecha; columnas `300px / 1fr / 420px`; filtros en una fila con desplazamiento horizontal; mapa
   de altura `clamp(360px, 52vh, 600px)`.
+
+## IA local (F7)
+
+- **Insignia «IA»** (`InsigniaIA`): junto al viaje en las tarjetas de alternativa y en las tablas de
+  elegibles (columna «Viaje») cuando `estimador_viaje === "modelo"`; el tooltip (y un texto para
+  lectores de pantalla) dice «Viaje estimado por modelo IA; fórmula: X min». Sin el campo (API
+  anterior) o con `formula` no se muestra nada.
+- **Fórmula visible** (`FormulaVisible`): en las tarjetas, junto al viaje estimado por el modelo, «(fórmula X min)»
+  en pequeño además del tooltip.
+- **Panel «Modelos IA»** (`PanelModelos`): botón en la barra superior que abre un diálogo modal (se cierra
+  con «Cerrar», Escape o clic fuera). El foco queda atrapado dentro (Tab y Mayús+Tab), el resto de la página
+  queda `inert` mientras está abierto y al cerrar el foco vuelve al botón que lo abrió. Muestra, por modelo,
+  activo/inactivo y motivo, fecha de corte, n de entrenamiento y validación (en «participaciones»), el MAE del
+  modelo (en el viaje, el del híbrido que se usa) frente a la referencia, el MAE del modelo puro y de la
+  mediana del cociente por código, la mejora, el id del modelo y el rótulo «Entrenado con datos ficticios;
+  métricas de validación temporal; no son resultados productivos». Para el viaje añade qué segmentos de código
+  usan IA y cuáles la fórmula (con la evidencia de la validación interna) y una tabla compacta por código
+  (modelo frente a fórmula). También dice: «El estimador puede cambiar qué regla aplica (R04, D02,
+  cumplimiento) y el costo; nunca sus umbrales, la elegibilidad ni los roles.» Lee `GET /api/modelos`. Sin
+  gráficas (llegan en F8).
+- **Revisión honesta** (`RevisionVista`): la evaluación de la referencia dice, según `evaluacion.estimador_viaje`,
+  «Evaluada con el motor: viaje por modelo IA X min (fórmula Y min)» con la insignia IA, o «…viaje con la
+  fórmula X min»; y siempre «La hoja histórica se calculó con la fórmula valle × factor.»

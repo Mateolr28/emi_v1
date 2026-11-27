@@ -3,6 +3,7 @@
 Uso (desde backend/):  python -m app.preparacion [ruta_fuentes] [ruta_salida]
 Fuentes: argumento, o variable EMI_FUENTES, o la carpeta por defecto.
 Salida por defecto: <raiz>/datos/entrada
+F7: además genera entrenamiento_viajes, entrenamiento_servicios y demanda_historica (conjuntos_ia).
 """
 import json
 import os
@@ -11,6 +12,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from app import conjuntos_ia
 from app.calendario import tipo_dia
 
 FUENTES_POR_DEFECTO = r"C:\Users\Usuario\Documents\EstudIA\11"
@@ -149,6 +151,7 @@ def preparar(ruta_fuentes, ruta_salida=None) -> Path:
     _preparar_excel(fuentes, salida, "07_indicadores.xlsx",
                     ["kpis", "linea_base_por_clasificacion", "resultados_esperados"])
     _preparar_servicios(fuentes, salida, z["matriz_tiempos"], z["factor_trafico"])
+    conjuntos_ia.generar(salida)  # F7: conjuntos para los modelos de IA
     return salida
 
 

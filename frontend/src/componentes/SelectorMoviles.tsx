@@ -4,6 +4,7 @@ import { etiquetaEstado, etiquetaRol } from '../etiquetas'
 import { cop, kilometros, minutos } from '../formato'
 import type { Elegible, MovilElegida } from '../tipos'
 import { nombreZona, type MapaZonas } from '../zonas'
+import InsigniaIA from './InsigniaIA'
 
 interface Props {
   elegibles: Elegible[]
@@ -62,6 +63,7 @@ export default function SelectorMoviles({
             <th>Móvil</th>
             <th>Estado y zona</th>
             <th>Rol</th>
+            <th className="num">Viaje</th>
             <th className="num">Llegada</th>
             <th className="num">Distancia</th>
             <th className="num">Costo</th>
@@ -111,6 +113,9 @@ export default function SelectorMoviles({
                     </select>
                   )}
                 </td>
+                <td className="num">
+                  {minutos(e.viaje_min)} <InsigniaIA a={e} />
+                </td>
                 <td className="num">{minutos(e.llegada_min)}</td>
                 <td className="num">{kilometros(e.distancia_km)}</td>
                 <td className="num">{cop(e.costo)}</td>
@@ -119,7 +124,7 @@ export default function SelectorMoviles({
           })}
           {filas.length === 0 && (
             <tr>
-              <td colSpan={7}>No hay móviles elegibles en este punto.</td>
+              <td colSpan={8}>No hay móviles elegibles en este punto.</td>
             </tr>
           )}
         </tbody>

@@ -2,6 +2,7 @@ import { etiquetaEstado, etiquetaRol } from '../etiquetas'
 import { cop, kilometros, minutos, textoMargen } from '../formato'
 import type { Alternativa, Asignacion, Caso } from '../tipos'
 import { nombreZona, sustituirZonas, type MapaZonas } from '../zonas'
+import InsigniaIA, { FormulaVisible } from './InsigniaIA'
 
 interface Props {
   alt: Alternativa
@@ -50,11 +51,23 @@ export default function TarjetaAlternativa({
           <p className="r04-linea">
             <strong>1.º {vmd.id_movil}</strong> ({vmd.tipo_movil}, {etiquetaRol(vmd.rol)}) llega en{' '}
             <strong>{minutos(vmd.llegada_min)}</strong>
+            {vmd.estimador_viaje === 'modelo' && (
+              <>
+                {' '}· viaje {minutos(vmd.viaje_min)}
+                <FormulaVisible a={vmd} /> <InsigniaIA a={vmd} />
+              </>
+            )}
           </p>
           <p className="r04-linea">
             <strong>2.º {amb.id_movil}</strong> ({amb.tipo_movil}, {etiquetaRol(amb.rol)}) llega en{' '}
             <strong>{minutos(alt.llegada_ambulancia_min ?? amb.llegada_min)}</strong>
             {amb.espera_min > 0 && <> · espera de {minutos(amb.espera_min)} hasta liberarse</>}
+            {amb.estimador_viaje === 'modelo' && (
+              <>
+                {' '}· viaje {minutos(amb.viaje_min)}
+                <FormulaVisible a={amb} /> <InsigniaIA a={amb} />
+              </>
+            )}
           </p>
           {alt.ventaja_r04_min !== null && (
             <p className="r04-linea">
@@ -71,6 +84,8 @@ export default function TarjetaAlternativa({
               <span className="detalle">
                 {etiquetaEstado(m.estado)} en {nombreZona(m.zona_origen, zonas)}
                 {m.espera_min > 0 && <> · espera de {minutos(m.espera_min)} hasta liberarse</>}
+                {' · '}viaje {minutos(m.viaje_min)}
+                <FormulaVisible a={m} /> <InsigniaIA a={m} />
               </span>
             </li>
           ))}

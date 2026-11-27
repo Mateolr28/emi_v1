@@ -1070,3 +1070,89 @@ input[type='number'] {
   height: 20px;
   font-size: 0.65rem;
 }
+
+/* ---------- Modelos IA (F7) ---------- */
+.insignia.ia {
+  min-width: 0;
+  margin-left: 0.25rem;
+  padding: 0 0.4rem;
+  font-size: 0.7rem;
+  background: #5b3fa8;
+  cursor: help;
+}
+.insignia.inactivo {
+  min-width: 0;
+  background: var(--texto-suave);
+}
+.barra-derecha .boton-modelos {
+  background: transparent;
+  color: var(--barra-texto);
+  border: 1px solid #3a4c68;
+  border-radius: 6px;
+  padding: 0.35rem 0.8rem;
+  font-weight: 600;
+}
+.barra-derecha .boton-modelos:hover {
+  background: #1d2d45;
+}
+.superposicion {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: rgba(15, 25, 40, 0.55);
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 3rem 1rem;
+  overflow-y: auto;
+}
+.dialogo {
+  background: var(--superficie);
+  border: 1px solid var(--borde);
+  border-radius: var(--radio);
+  box-shadow: var(--sombra);
+  padding: 1.25rem;
+  width: min(100%, 44rem);
+}
+.dialogo-cabecera {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+}
+.modelo-ia {
+  border-top: 1px solid var(--borde);
+  margin-top: 1rem;
+  padding-top: 0.75rem;
+}
+.aviso-datos {
+  font-weight: 600;
+}
+.formula-chica {
+  font-size: 0.72rem;
+  color: var(--texto-suave);
+  font-weight: 400;
+}
+.tabla-compacta {
+  width: 100%;
+  font-size: 0.8rem;
+  margin: 0.5rem 0;
+  border-collapse: collapse;
+}
+.tabla-compacta caption {
+  text-align: left;
+  font-weight: 600;
+  padding-bottom: 0.2rem;
+}
+.tabla-compacta th,
+.tabla-compacta td {
+  padding: 0.15rem 0.4rem;
+  border-bottom: 1px solid var(--borde);
+  text-align: left;
+}
+.tabla-compacta .num {
+  text-align: right;
+}
+.segmentos-ia {
+  margin: 0.4rem 0;
+}

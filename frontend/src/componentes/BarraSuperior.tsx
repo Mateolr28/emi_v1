@@ -41,6 +41,8 @@ interface Props {
   /** Explica por qué la modalidad puede o no cambiarse (title y aria-describedby). */
   ayudaModalidad: string
   onModalidad: (m: Modalidad) => void
+  /** Abre el panel «Modelos IA». */
+  onModelos: () => void
   inicio: number | null
   congelado: number | null
 }
@@ -54,6 +56,7 @@ export default function BarraSuperior({
   modalidadBloqueada,
   ayudaModalidad,
   onModalidad,
+  onModelos,
   inicio,
   congelado,
 }: Props) {
@@ -107,6 +110,14 @@ export default function BarraSuperior({
             {ayudaModalidad}
           </span>
         </div>
+        <button
+          type="button"
+          className="boton-modelos"
+          title="Estado y métricas de los modelos de IA (tiempo de viaje y duración operativa)"
+          onClick={onModelos}
+        >
+          Modelos IA
+        </button>
         <Cronometro inicio={inicio} congelado={congelado} />
       </div>
     </header>

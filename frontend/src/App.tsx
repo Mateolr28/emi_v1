@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { obtenerCatalogo, obtenerEscenarios, obtenerSolicitudes } from './api'
 import BarraSuperior, { type Vista } from './componentes/BarraSuperior'
 import CasoVista, { type EstadoCasoParaBarra } from './componentes/CasoVista'
+import PanelModelos from './componentes/PanelModelos'
 import TurnoVista from './componentes/TurnoVista'
 import Cola, { type EstadoCarga } from './componentes/Cola'
 import { leerRegistro, solicitudesDecididas } from './almacen'
@@ -50,6 +51,7 @@ export default function App() {
   })
   const [modalidad, setModalidad] = useState<Modalidad>('ASISTIDA')
   const [apertura, setApertura] = useState<Apertura | null>(null)
+  const [modelosAbierto, setModelosAbierto] = useState(false)
   const [barra, setBarra] = useState<EstadoCasoParaBarra>(ESTADO_BARRA_VACIO)
   const [vista, setVista] = useState<Vista>('caso')
   const [llamadaAbierta, setLlamadaAbierta] = useState(false)
@@ -146,6 +148,7 @@ export default function App() {
         modalidadBloqueada={modalidadBloqueada}
         ayudaModalidad={ayudaModalidad}
         onModalidad={setModalidad}
+        onModelos={() => setModelosAbierto(true)}
         inicio={barra.inicio}
         congelado={barra.congelado}
       />
@@ -213,6 +216,7 @@ export default function App() {
           )}
         </main>
       )}
+      {modelosAbierto && <PanelModelos onCerrar={() => setModelosAbierto(false)} />}
     </div>
   )
 }

@@ -11,6 +11,14 @@ la persona). Es legítimo y deliberado: da a todas las personas el mismo estado 
 no se adelanta es el futuro de la propia solicitud: los puntos posteriores (orden > 1) solo se
 descubren y abren tras decidir el anterior (`siguiente_punto`, `tras_decision` en la API).
 
+Dos catálogos (F7, C1): el PASADO del escenario (reconstrucción del estado) usa SIEMPRE el
+catálogo en modo `formula`, como el banco: así la flota, el conjunto de elegibles y los descartes
+de un punto no dependen del estimador. El estimador configurado (`EMI_ESTIMADOR_VIAJE`, modelo IA
+si está activo) se usa SOLO para evaluar el punto actual: elegibles, recomendación, evaluación de
+la elección (`construir_registro`) y evaluación de la referencia en la revisión. En el turno
+(simulación sintética, F6) el estimador configurado sí se usa también para aplicar las
+asignaciones: es el futuro propio de la simulación, no un pasado ya ocurrido.
+
 Demo académica con datos ficticios: el sistema recomienda, el despachador decide.
 """
 import math
@@ -19,7 +27,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 
-from app import reglas
+from app import modelos, reglas
 from app.catalogo import RUTA_ENTRADA, Catalogo, cargar_catalogo
 from app.escenarios import leer_csv
 from app.linea_tiempo import Duraciones, calcular_duraciones
@@ -64,7 +72,14 @@ class ErrorEstado(_ErrorConCodigo, Exception):
 
 @lru_cache(maxsize=1)
 def _catalogo() -> Catalogo:
+    """Catálogo de EVALUACIÓN: estimador de viaje configurado (entorno, por defecto auto)."""
     return cargar_catalogo(RUTA_ENTRADA)
+
+
+@lru_cache(maxsize=1)
+def _catalogo_estado() -> Catalogo:
+    """Catálogo del ESTADO (el pasado del escenario): siempre la fórmula."""
+    return replace(_catalogo(), modo_viaje="formula")
 
 
 @lru_cache(maxsize=1)
@@ -123,7 +138,7 @@ class Caso:
     flota_total: list[EstadoMovil]          # toda la flota (para mostrar)
     flota_motor: list[EstadoMovil]          # la que se ofrece al motor (sin reservadas)
     reservadas: dict[str, str]              # id_movil -> solicitud para la que está reservada
-    elegibles: list[Asignacion]             # evaluadas con la fórmula del motor, por id_movil
+    elegibles: list[Asignacion]             # evaluadas con el motor (estimador configurado)
     descartes: list[Descarte]               # no elegibles, con motivo, por id_movil
     recomendacion: Recomendacion
     solo_traslado: bool = False
@@ -151,16 +166,19 @@ def evaluar_elegibles(flota_motor: list[EstadoMovil], extra: list[Descarte], sol
                       codigo: str, traslado: bool, instante: datetime,
                       instante_ref: datetime | None = None, solo_traslado: bool = False
                       ) -> tuple[list[Asignacion], list[Descarte]]:
-    """Evalúa cada móvil ofrecida al motor con la fórmula del motor: (elegibles, descartes), ambos
+    """Evalúa cada móvil ofrecida al motor (estimador de viaje configurado): (elegibles, descartes), ambos
     por id_movil. `extra` son las descartes previas (móviles reservadas). Compartido con F6."""
     origen = instante_ref or sol.hora_solicitud
     base_min = (instante - origen).total_seconds() / 60
     desfase = (origen - sol.hora_solicitud).total_seconds() / 60
     elegibles: list[Asignacion] = []
     descartes: list[Descarte] = list(extra)
-    for est in flota_motor:
-        r = evaluar_movil(est, sol, codigo, traslado, instante, base_min, _catalogo(),
-                          solo_traslado)
+    cat = _catalogo()
+    # Una sola predicción del modelo (N filas) para todas las móviles del punto.
+    resultados = cat.en_lote(lambda: [
+        evaluar_movil(est, sol, codigo, traslado, instante, base_min, cat, solo_traslado)
+        for est in flota_motor])
+    for r in resultados:
         if isinstance(r, Descarte):
             descartes.append(r)
         elif solo_traslado and r.tipo_movil not in reglas.TIPOS_AMBULANCIA:
@@ -181,7 +199,7 @@ def abrir_caso(id_solicitud: str, orden: int = 1) -> Caso:
     if fila_sol is None:
         raise ErrorNoEncontrado(f"No existe la solicitud {id_solicitud}.", "SOLICITUD_NO_EXISTE")
     esc = fila_sol["id_escenario"]
-    sim = Simulador(esc, "referencia", _catalogo(), RUTA_ENTRADA, _duraciones())
+    sim = Simulador(esc, "referencia", _catalogo_estado(), RUTA_ENTRADA, _duraciones())
     try:
         fila, m = sim.avanzar_hasta_punto(id_solicitud, orden)
     except KeyError:
@@ -211,7 +229,8 @@ def abrir_caso(id_solicitud: str, orden: int = 1) -> Caso:
                                        float(reglas.OBJETIVO_MIN[codigo]), instante, traslado,
                                        elegibles, descartes, flota_motor, "la solicitud")
         else:
-            rec = sim.recomendar_en(id_solicitud, m, **_kwargs_motor(tipo, instante_ref))
+            rec = sim.recomendar_en(id_solicitud, m, _catalogo(),
+                                    **_kwargs_motor(tipo, instante_ref))
         if tipo == PLAN_AMBULANCIA:  # M4: mismo rol que se acepta y que registra la decisión
             for alt in rec.alternativas:
                 alt.asignaciones = [replace(a, rol=reglas.ROL_ATENCION_Y_TRASLADO)
@@ -277,6 +296,8 @@ def asignacion_a_dict(a: Asignacion, con_preferencia: bool = True) -> dict:
     d = {"id_movil": a.id_movil, "tipo_movil": a.tipo_movil, "rol": a.rol,
          "zona_origen": a.id_zona_origen, "estado": a.estado, "espera_min": a.espera_min,
          "salida": a.salida.isoformat(), "viaje_min": a.viaje_min, "llegada_min": a.llegada_min,
+         "viaje_formula_min": a.viaje_formula_min, "estimador_viaje": a.estimador_viaje,
+         "estimador_viaje_motivo": a.estimador_viaje_motivo,
          "distancia_km": a.distancia_km, "costo": a.costo, "advertencias": list(a.advertencias),
          "desde_solicitud_min": a.desde_solicitud_min}
     if con_preferencia:
@@ -474,6 +495,10 @@ def detalle_asignacion(a: Asignacion) -> dict:
     return {"id_movil": a.id_movil, "tipo": a.tipo_movil, "rol": a.rol,
             "zona_origen": a.id_zona_origen, "estado": a.estado, "espera_min": a.espera_min,
             "viaje_min": a.viaje_min, "llegada_min": a.llegada_min,
+            "estimador_viaje": a.estimador_viaje, "viaje_formula_min": a.viaje_formula_min,
+            "estimador_viaje_motivo": a.estimador_viaje_motivo,
+            # id del modelo que estimó el viaje (entrenado_en + sha256 corto); None con la fórmula
+            "modelo_viaje_id": modelos.id_modelo("viaje") if a.estimador_viaje == "modelo" else None,
             "distancia_km": a.distancia_km, "costo_km": info.costo_km if info else None,
             "costo_hora": info.costo_hora if info else None, "costo": a.costo}
 
@@ -540,8 +565,8 @@ def construir_registro(caso: Caso, id_decision: str, id_sesion: str, modalidad: 
 # -------------------------------------------------------------------- revisión
 
 def revision(caso: Caso, decision: dict) -> dict:
-    """Referencia del despachador histórico, su evaluación con la fórmula del motor en el mismo
-    estado y la comparación con lo elegido. `decision` es el registro guardado (tipado)."""
+    """Referencia del despachador histórico, su evaluación con el motor (estimador configurado: cada
+    evaluación indica `estimador_viaje`) en el mismo estado y la comparación con lo elegido. `decision` es el registro guardado (tipado)."""
     base = RUTA_ENTRADA
     filas = [r for r in leer_csv(base / "decision_despachador.csv")
              if r["id_solicitud"] == caso.id_solicitud and int(r["orden_movil"]) == caso.orden]
@@ -557,7 +582,8 @@ def revision(caso: Caso, decision: dict) -> dict:
     for r in filas:
         asig, nota = sim.evaluar_referencia(
             r["id_movil"], caso.solicitud, caso.minuto, caso.codigo, caso.instante_ref,
-            solo_traslado=tipo_punto(r["rol"], int(r["orden_movil"])) == TRASLADO)
+            solo_traslado=tipo_punto(r["rol"], int(r["orden_movil"])) == TRASLADO,
+            catalogo=_catalogo())
         referencia.append({"orden": int(r["orden_movil"]), "id_movil": r["id_movil"],
                            "tipo_movil": r["tipo_movil"], "rol": r["rol"],
                            "zona_origen": r["zona_origen_movil"],

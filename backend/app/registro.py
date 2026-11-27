@@ -352,6 +352,10 @@ def expandir_participaciones(decisiones: list[dict] | None = None) -> list[dict]
                 "id_movil": m["id_movil"], "tipo_movil": m["tipo"], "rol": m["rol"],
                 "zona_origen": m["zona_origen"], "estado": m["estado"],
                 "espera_min": m["espera_min"], "viaje_min": m["viaje_min"],
+                # F7: quién estimó el viaje (None en registros anteriores a F7)
+                "estimador_viaje": m.get("estimador_viaje"),
+                "viaje_formula_min": m.get("viaje_formula_min"),
+                "modelo_viaje_id": m.get("modelo_viaje_id"),
                 "llegada_min": m["llegada_min"], "distancia_km": m["distancia_km"],
                 "costo_km": m["costo_km"], "costo_hora": m["costo_hora"], "costo": m["costo"],
             })
