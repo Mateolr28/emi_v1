@@ -71,7 +71,19 @@ export interface Asignacion {
   viaje_formula_min?: number | null
   /** Por qué el modelo no se aplicó a esta móvil (segmento sin mejora, fuera de rango) o «forzado». */
   estimador_viaje_motivo?: string | null
+  /** Compatibilidad del tipo de móvil con el código (solo en las alternativas de ASISTIDA). */
+  preferencia?: Preferencia
+  /** Tarifas del catálogo con las que se calculó el costo. */
+  costo_km?: number | null
+  costo_hora?: number | null
 }
+
+export type Preferencia =
+  | 'PREFERIDA'
+  | 'PERMITIDA'
+  | 'NO_RECOMENDADA'
+  | 'SOLO_ESTABILIZACION'
+  | 'NO_PERMITIDA'
 
 export interface Elegible extends Omit<Asignacion, 'rol'> {
   roles_permitidos: string[]
@@ -97,6 +109,9 @@ export interface Alternativa {
   ambulancia_pendiente: boolean
   ventaja_r04_min: number | null
   llegada_ambulancia_min: number | null
+  /** Llegada de la primera móvil si el viaje se estimara con la fórmula (igual a la llegada si decide la fórmula). */
+  llegada_formula_min?: number
+  cumple_formula?: boolean
 }
 
 export interface Recomendacion {
@@ -126,6 +141,8 @@ export interface Caso {
   instante: string
   codigo_vigente: string
   objetivo_min: number
+  /** Solo se muestra en ASISTIDA (en MANUAL no se revela nada del ranking). */
+  posible_traslado?: boolean
   medido_desde: string
   flota: MovilFlota[]
   elegibles: Elegible[]
@@ -160,7 +177,6 @@ export interface RespuestaDecision {
 /** Evaluación de una móvil de la referencia con la fórmula del motor. */
 export interface EvaluacionReferencia extends Asignacion {
   salida?: string
-  preferencia?: number | null
 }
 
 export interface ReferenciaMovil {
@@ -407,7 +423,7 @@ export interface EstadoModelos {
   modo_viaje_valor_invalido?: string | null
   viaje_en_uso: 'formula' | 'modelo'
   viaje_forzado?: boolean
-  /** Códigos EMI cuyo viaje estima la IA (el resto usa la fórmula). */
+  /** Códigos de clasificación cuyo viaje estima la IA (el resto usa la fórmula). */
   viaje_segmentos_ia?: string[]
   viaje_segmentos_formula?: string[]
   efectos?: string
@@ -448,6 +464,43 @@ export interface Decision {
   km_total: number | null
   costo_total: number | null
   motivo?: string | null
+  /** Una entrada por móvil; `cumple_r02` solo en decisiones de CASO con código 01/02. */
+  detalle?: DetalleDecision[]
+}
+
+export interface DetalleDecision {
+  id_movil?: string
+  estimador_viaje?: string | null
+  cumple_r02?: boolean | null
+}
+
+/** Una decisión de la sesión frente a la referencia en el mismo estado (GET /api/decisiones/comparacion). */
+export interface ComparacionDecision {
+  id_decision: string
+  id_escenario: string
+  id_solicitud: string
+  orden: number
+  codigo: string
+  modalidad: Modalidad
+  tipo_plan: string | null
+  estimador_viaje: string | null
+  elegido: ResultadoComparado
+  referencia: ResultadoComparado
+  misma_movil: boolean
+}
+
+export interface ResultadoComparado {
+  moviles: string[]
+  llegada_min: number | null
+  cumple: boolean | null
+  km: number | null
+  costo: number | null
+}
+
+export interface RespuestaComparacion {
+  id_sesion: string
+  aviso: string
+  comparaciones: ComparacionDecision[]
 }
 
 export interface FilaBanco {

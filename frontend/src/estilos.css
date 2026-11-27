@@ -1156,3 +1156,55 @@ input[type='number'] {
 .segmentos-ia {
   margin: 0.4rem 0;
 }
+
+/* ---------- Auditoría final: compatibilidad, fórmula visible, R02, tarifas ---------- */
+.insignia.preferencia {
+  min-width: 0;
+  margin-left: 0.2rem;
+  padding: 0 0.45rem;
+  font-size: 0.72rem;
+  background: #e8edf3;
+  color: var(--texto);
+  border: 1px solid var(--borde);
+}
+.insignia.preferencia.pref-preferida {
+  background: var(--ok-fondo);
+  color: var(--ok);
+  border-color: var(--ok);
+}
+.insignia.preferencia.pref-no_recomendada,
+.insignia.preferencia.pref-solo_estabilizacion {
+  background: var(--aviso-fondo);
+  color: var(--aviso);
+  border-color: var(--aviso);
+}
+.insignia.traslado {
+  min-width: 0;
+  background: var(--aviso-fondo);
+  color: var(--aviso);
+  border: 1px solid var(--aviso);
+  font-size: 0.75rem;
+}
+.tarifa {
+  display: inline-block;
+  margin-top: 0.1rem;
+}
+.con-formula {
+  margin: 0.25rem 0 0;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+.con-formula.cumple {
+  color: var(--ok);
+}
+.con-formula.excede {
+  color: var(--mal);
+}
+.r02-aviso {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #ffd24a;
+}
+.indicador.r02-excedido .indicador-valor {
+  color: #ffd24a;
+}

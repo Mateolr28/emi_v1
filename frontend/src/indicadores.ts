@@ -353,3 +353,37 @@ export function etiquetaSolicitud(escenario: string, solicitud: string): string 
   const i = solicitud.lastIndexOf(':')
   return i < 0 ? solicitud : `${escenario} · ${solicitud.slice(i + 1)}`
 }
+
+// ------------------------------------------------------------------ R02 y viaje por IA (auditoría final)
+
+/** Meta de R02: paso a despacho en 120 s o menos (códigos 01 y 02). */
+export const META_R02_SEG = 120
+
+export interface ResumenR02 {
+  /** Decisiones de origen CASO en 01/02 con móvil asignada (las pendientes no despachan). */
+  den: number
+  cumplen: number
+}
+
+/**
+ * R02 del caso por escenario: usa `cumple_r02` guardado en el detalle de la decisión; si el registro es
+ * anterior y no lo trae, aplica la misma regla a los segundos de decisión. Las decisiones de turno
+ * (SIMULACION) se excluyen: su R02 se mide con el reloj simulado, no con los segundos de la persona.
+ */
+export function resumenR02(decisiones: Decision[]): ResumenR02 {
+  let den = 0
+  let cumplen = 0
+  for (const d of decisiones) {
+    if (d.origen !== 'CASO' || (d.codigo_emi !== '01' && d.codigo_emi !== '02') || d.moviles.length === 0) continue
+    const guardado = d.detalle?.find((x) => typeof x.cumple_r02 === 'boolean')?.cumple_r02
+    const cumple = typeof guardado === 'boolean' ? guardado : d.segundos_decision === null ? null : d.segundos_decision <= META_R02_SEG
+    if (cumple === null) continue
+    den += 1
+    if (cumple) cumplen += 1
+  }
+  return { den, cumplen }
+}
+
+/** Decisiones en las que el viaje de alguna móvil lo estimó el modelo IA (detalle[].estimador_viaje). */
+export const decisionesConViajeIA = (decisiones: Decision[]): number =>
+  decisiones.filter((d) => d.detalle?.some((x) => x.estimador_viaje === 'modelo')).length

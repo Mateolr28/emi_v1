@@ -127,11 +127,11 @@ pestaña bloqueada explica el motivo en su `title`. Lleva siempre «Demo académ
   alguna fuente falló). Al recargar se conserva lo anterior a opacidad reducida. Fuentes: `GET /api/decisiones`,
   `/api/banco/resumen?politica=referencia`, `/api/indicadores`, `/api/modelos`; cada una falla por separado y, si una
   recarga falla, conserva sus datos anteriores con un aviso. Cada decisión se valida (campos mínimos) y las inválidas se
-  descartan con un aviso discreto. No se añadió ningún endpoint.
-- **Filtros** (una fila arriba): escenario, código EMI, modalidad y origen; afectan solo a las secciones 1 a 4. Sin
+  descartan con un aviso discreto. La sección 5b lee además `GET /api/decisiones/comparacion` (solo al abrirla).
+- **Filtros** (una fila arriba): escenario, código de clasificación, modalidad y origen; afectan solo a las secciones 1 a 4. Sin
   decisiones: «Aún no hay decisiones registradas…».
 - **Secciones** (un componente por sección en `src/componentes/Seccion*.tsx`, un solo `h2` cada una): 1 Ensayos
-  (cifras: total, mediana y 2 tiles por modalidad); 2 Primera llegada y cumplimiento por clase («n/den (pct)»; den =
+  (cifras: total, mediana, 2 tiles por modalidad y «R02 (≤2 min) en 01/02: n/den», solo decisiones de origen CASO con móvil asignada; las de turno se excluyen porque su R02 usa el reloj simulado); 2 Primera llegada y cumplimiento por clase («n/den (pct)»; den =
   decisiones medibles, es decir con `cumple` verdadero o falso: puntos, mediana y tabla usan solo esas; las PENDIENTE y
   las no medibles, como el «punto posterior de ambulancia (orden 2)», van aparte; la llegada se dibuja como % del
   objetivo de la clase y cada fila dice n, cumplen/medidas, mediana, mín y máx); 3 Planes R04 (primera llegada de la VMD
@@ -143,7 +143,7 @@ pestaña bloqueada explica el motivo en su `title`. Lleva siempre «Demo académ
   (archivo 07, bloque separado y rotulado; no afirma ahorro real; el P90 se compara con la meta del KPI, la marca
   principal, y el objetivo de la clase, marca secundaria discontinua; metas leídas de `/api/indicadores` si el texto se
   interpreta sin ambigüedad —`≤ 20`, `≥ 90 % en 01 y 02`— y, si no, constantes del archivo 07: KPI-01 ≤ 20 min,
-  KPI-02 ≤ 30 min, KPI-03 ≥ 90 %); 7 Modelos IA (MAE en minutos por código).
+  KPI-02 ≤ 30 min, KPI-03 ≥ 90 %); 5b Sus ensayos frente a la referencia (`SeccionComparacion`: plegada, pide `/api/decisiones/comparacion?id_sesion=` con el id de la pestaña solo al abrirla y al «Actualizar»; cifra «Misma móvil», una gráfica por métrica con un eje —llegada, km, costo y cumplimiento— con denominadores visibles y una tabla punto por punto; solo puntos que la sesión decidió); 7 Modelos IA (MAE en minutos por código). La sección 2 añade «n decisiones con viaje estimado por IA» (lee `detalle[].estimador_viaje`). La vista se carga con `React.lazy` (chunk aparte: el bundle principal baja de 500 kB).
 - **Formato es-CO** (`src/formato.ts`): coma decimal, «25,7 %», miles con punto. Los textos libres de los KPI
   (`meta_referencia`, `linea_base_ficticia`) pasan por `textoEsCO` (no toca rangos ni códigos como «01») y `valorKpi`
   pega la unidad del KPI cuando el texto es un número; el texto original queda en el `title` de la celda.
@@ -167,3 +167,17 @@ pestaña bloqueada explica el motivo en su `title`. Lleva siempre «Demo académ
     primera llegada/ambulancia `#e87ba4`,`#008300` PASS (ΔE 35,9); fórmula/modelo IA `#eda100`,`#e87ba4` PASS (ΔE 19,6;
     CVD 16,3). Serie única `#6250d6`: banda, croma y contraste PASS.
 - **Agregaciones puras** en `src/indicadores.ts` (probadas en `src/pruebas/indicadores.test.ts`).
+
+## Auditoría final: lo que cambia en la interfaz
+
+- **Compatibilidad visible (solo ASISTIDA)**: `TarjetaAlternativa` rotula cada móvil «Preferida», «Permitida», «No recomendada» o «Solo estabilización» (`preferencia`, declarada en `tipos.ts`) y `EncabezadoCaso` muestra «Posible traslado» si `posible_traslado`. En MANUAL no se muestra nada de esto (no se revela el ranking).
+- **Tarifas**: «tarifa $1.800/km · $32.000/h» por móvil (`costo_km`, `costo_hora`; formato es-CO).
+- **Resultado con la fórmula**: si `estimador_viaje === 'modelo'`, la tarjeta añade «Con la fórmula: llegada X min (cumple / excede en Y)» con `llegada_formula_min` y `cumple_formula` calculados por el backend.
+- **R02 en el cronómetro**: en el caso por escenario con código 01/02 el cronómetro muestra «R02: más de 2 min» (texto, icono y color) al pasar de 120 s y lo conserva al congelarse. No aplica a la simulación de turno (reloj simulado).
+- **Sin marcas**: «Código de clasificación» y «clase» en lugar de «EMI»; una prueba busca «EMI» y «Falck» en el render de las vistas principales.
+- **Mapa en español** (`ControlesMapa`): zoom «Acercar»/«Alejar», sin el prefijo «Leaflet» y atribución «© colaboradores de OpenStreetMap» con enlace a https://www.openstreetmap.org/copyright; la nota del mapa aclara que el tráfico es un factor horario ficticio.
+- **Duración operativa** del turno: el rótulo del servidor dice «mediana histórica (supuesto; el modelo IA no mejoró la referencia)».
+- **Pruebas**: `src/pruebas/auditoria.test.tsx` (incluye el caso sin alternativas: aviso y dejar pendiente con motivo).
+
+## Límites declarados
+La lista completa está en el `README.md` de la raíz. Para quien use la interfaz: demo con datos ficticios; la IA solo estima y puede cambiar resultados en 01/02 (se muestra el resultado con la fórmula); el tráfico es un factor horario simulado y las posiciones son centroides; el mapa necesita internet; el turno es sintético y en memoria (R02 con reloj simulado, 200 llamadas ≈ 4× el histórico); no hay precarga y, al abrir una solicitud posterior, el estado parte de la referencia de las anteriores (decida en orden); un solo worker, sin autenticación; las métricas no prueban ahorro real.

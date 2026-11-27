@@ -1,9 +1,9 @@
-// Sección 2 de «Indicadores»: primera llegada y cumplimiento por clase EMI.
+// Sección 2 de «Indicadores»: primera llegada y cumplimiento por clase.
 // Solo entran decisiones medibles (cumple verdadero o falso): puntos, mediana, tabla y denominador cuentan
 // lo mismo. Las pendientes y los no medibles (p. ej. el punto posterior de ambulancia) van aparte.
 import { useMemo } from 'react'
 import { entero, fraccion, minutos, numero, plural, porcentaje } from '../formato'
-import { etiquetaSolicitud, porClase, ROTULO_NO_MEDIBLE } from '../indicadores'
+import { decisionesConViajeIA, etiquetaSolicitud, porClase, ROTULO_NO_MEDIBLE } from '../indicadores'
 import { ENTIDADES, unica } from '../paleta'
 import type { Decision } from '../tipos'
 import BarrasH, { type FilaBarras } from '../graficas/BarrasH'
@@ -106,12 +106,17 @@ export default function SeccionClase({ decisiones }: { decisiones: Decision[] })
     ]),
   }
   const totalMedidas = clases.reduce((a, c) => a + c.medidas, 0)
+  const conIA = decisionesConViajeIA(decisiones)
   return (
     <section className="seccion-ind" aria-labelledby="sec-clase">
       <h2 id="sec-clase">2. Primera llegada y cumplimiento por clase</h2>
       <p className="seccion-intro">
-        La primera llegada se compara con el objetivo de cada clase EMI (llegar justo en el objetivo cumple). Las
+        La primera llegada se compara con el objetivo de cada clase (llegar justo en el objetivo cumple). Las
         decisiones pendientes se cuentan aparte: no tienen llegada.
+      </p>
+      <p className="detalle" role="note">
+        {plural(conIA, 'decisión', 'decisiones')} con viaje estimado por IA (de {numero(decisiones.length, 0)}).
+        {conIA > 0 && ' Su llegada depende del modelo y no es comparable con la de la fórmula.'}
       </p>
       <div className="rejilla-graficas">
         <Tarjeta

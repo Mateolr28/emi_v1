@@ -15,6 +15,7 @@ import type {
   Modalidad,
   RespuestaDecision,
   Revision,
+  RespuestaComparacion,
   SolicitudCola,
 } from './tipos'
 
@@ -244,6 +245,13 @@ export function guardarDecisionTurno(
 // ---------------------------------------------------------------- indicadores (F8)
 
 export const obtenerDecisiones = () => obtener<Decision[]>('/api/decisiones', esLista)
+
+/** Solo lectura: los puntos que ESTA sesión ya decidió frente a la referencia en el mismo estado. */
+export const obtenerComparacion = (idSesion: string) =>
+  obtener<RespuestaComparacion>(
+    `/api/decisiones/comparacion?${new URLSearchParams({ id_sesion: idSesion })}`,
+    (d) => esObjeto(d) && Array.isArray(d.comparaciones),
+  )
 
 export const obtenerBanco = () =>
   obtener<ResumenBanco>(

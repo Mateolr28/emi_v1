@@ -19,7 +19,7 @@ function fechaCorte(iso: string | null) {
   return m ? `${m[3]}/${m[2]}/${m[1]}` : '—'
 }
 
-/** Tabla compacta por código EMI: modelo puro, fórmula, híbrido y si el código usa IA. */
+/** Tabla compacta por código de clasificación: modelo puro, fórmula, híbrido y si el código usa IA. */
 function TablaPorCodigo({ grupos }: { grupos: Record<string, MetricasGrupo> }) {
   const codigos = Object.keys(grupos)
   if (codigos.length === 0) return null

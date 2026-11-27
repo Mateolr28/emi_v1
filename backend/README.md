@@ -39,6 +39,7 @@ Documentación interactiva en http://127.0.0.1:8000/docs. CORS solo para `http:/
 | `POST /api/decisiones` | Guarda la decisión (201 creada, 200 ya existía, 403 punto posterior sin `tras_decision`, 409 conflicto/duplicado de sesión/cancelada, 422 validación, 500 registro con formato inesperado, 503 fallo de escritura o registro ocupado) |
 | `GET /api/decisiones?escenario=&codigo=&modalidad=&origen=` | Decisiones guardadas (nunca crea archivos; 503 si no se puede leer) |
 | `GET /api/decisiones/participaciones` | Una fila por móvil de cada decisión |
+| `GET /api/decisiones/comparacion?id_sesion=` | Solo lectura. De los puntos (origen CASO) que ESA sesión ya decidió, por decisión: lo elegido (`llegada_min`, `cumple`, `km`, `costo`, móviles), la referencia evaluada en el mismo estado con el mismo estimador (reutiliza `casos.revision`) y `misma_movil`. Nunca devuelve puntos sin decidir, de otra sesión ni de turno; las decisiones pendientes no se comparan. `id_sesion` obligatorio (patrón de ids; 422 si falta) |
 | `GET /api/casos/{id}/revision?orden=1&id_decision=...&id_sesion=...` | Referencia y comparación; 403 hasta que la decisión esté guardada en esa sesión |
 | `GET /api/banco/resumen?politica=referencia\|motor` | Resumen del banco (calculado una vez). Vista de análisis: trae un campo `aviso` («consúltelo después de los ensayos») |
 | `GET /api/indicadores` | KPI y línea base ficticia |
@@ -52,6 +53,12 @@ Ejemplo de cuerpo de `POST /api/decisiones` (plan R04):
              {"id_movil": "MOV-013", "rol": "ATENCION_Y_TRASLADO"}],
  "motivo": null}
 ```
+### Qué trae el caso de cada asignación (auditoría final)
+- `preferencia` (`PREFERIDA`, `PERMITIDA`, `NO_RECOMENDADA`, `SOLO_ESTABILIZACION`) en las asignaciones de las alternativas (solo ASISTIDA; las elegibles de MANUAL no la llevan, para no revelar el ranking). `posible_traslado` (D06) va en el caso.
+- `costo_km` y `costo_hora` (tarifas del catálogo) en cada asignación: `costo = distancia_km × costo_km + viaje_min / 60 × costo_hora`.
+- Por alternativa: `llegada_formula_min` y `cumple_formula`, la llegada de la primera móvil si su viaje lo hubiera dado la fórmula (`llegada − viaje + viaje_formula`) y si habría cumplido. Solo cambia el viaje de esa móvil; no cambia reglas ni umbrales. Con la fórmula coinciden con `llegada_primera_min` y `cumple`. Con el modelo en ESC-02-S01: viaje de fórmula 24,48 min (llegada 25,48, excede 20) frente a 14,1 min del modelo (cumple).
+- R02 en el caso por escenario: en decisiones de origen CASO con código vigente 01/02 y móvil asignada, cada elemento de `detalle_json` lleva `cumple_r02 = reglas.evaluar_r02(segundos_decision)` (≤ 120 s). Va dentro del JSON existente: sin columnas nuevas ni cambio de versión de esquema. Las pendientes y las de turno (origen SIMULACION, reloj simulado) no lo llevan.
+
 Sin `moviles` la decisión es PENDIENTE y exige `motivo` (`fue_sugerida` queda vacío: no aplica). Si la móvil elegida no estaba entre las alternativas sugeridas, en modo ASISTIDA el `motivo` es obligatorio. El servidor recalcula todas las métricas; reintentar con el mismo `id_decision` y el mismo contenido no duplica la fila.
 
 ### Flujo sin filtrar la referencia
@@ -64,7 +71,7 @@ Sin `moviles` la decisión es PENDIENTE y exige `motivo` (`fue_sugerida` queda v
 Abrir una solicitud posterior del escenario parte del estado con las decisiones de REFERENCIA de las anteriores: es deliberado («el pasado del escenario ya ocurrió»); no se bloquea.
 
 ### Límites y validación
-`motivo` hasta 1000 caracteres; `id_solicitud` 40; `id_movil` 20; `rol` 60; `moviles` máximo 2; `id_decision`, `id_sesion` y `tras_decision` con el patrón `^[A-Za-z0-9_.:-]{1,100}$`; `segundos_decision` entre 0 y 86400. Los mensajes de validación salen en español y un error no previsto responde 500 «Error interno del servidor» sin traza.
+`motivo` hasta 1000 caracteres; `id_solicitud` 40; `id_movil` 20; `rol` 60; `moviles` máximo 2; `id_decision`, `id_sesion` y `tras_decision` con el patrón `^[A-Za-z0-9_.:-]{1,100}$`; `segundos_decision` entre 0 y 86400. Los mensajes de validación salen en español (las opciones de un `Literal` se dicen «'ASISTIDA' o 'MANUAL'»; un cuerpo que no es JSON se informa sin índices de posición como nombre de campo) y un error no previsto responde 500 «Error interno del servidor» sin traza.
 
 ### Registro de decisiones (`datos/registro/decisiones.csv`, versión de esquema 2)
 - Columnas nuevas respecto a la versión 1: `id_sesion`, `r04_en_condiciones`, `revision_vista_en` (se registra siempre vacía: no se actualiza porque los GET no escriben). `fecha_hora_registro` es ISO con zona America/Bogota (`-05:00`; usa `zoneinfo`, con desfase fijo de -5 h si no hubiera tzdata).
@@ -80,7 +87,7 @@ Abrir una solicitud posterior del escenario parte del estado con las decisiones 
 - Punto `APOYO_MEDICO`: la sugerencia es el apoyo D07 (VMD con rol `APOYO_MEDICO`) del plan del punto principal; elegirla cuenta como sugerida (posición 1) y no exige motivo.
 
 ## Simulación de turno (F6)
-Turno sintético de 4 h en memoria (se pierde al reiniciar el servidor; máximo 20 turnos, se descarta el menos usado). Fotos: `ESC-02` (jueves 18:00) y `ESC-04` (sábado 21:00, cruza la medianoche). Las llamadas se muestrean del histórico ficticio por hora y tipo de día; 200 en 4 h es unas 4 veces el histórico de la franja (~53-55 por día): es un escenario de estrés configurable (`n_llamadas` 1..400). Las resueltas por teléfono no entran a la cola. Sin semilla se usa 2026. Duración operativa: mediana histórica (supuesto; el modelo IA llegará en F7, interfaz `EstimadorDuracion` en `turno.py`). El reloj va de 0 a 240; si al llegar a 240 quedan pendientes se permite una prórroga hasta 300.
+Turno sintético de 4 h en memoria (se pierde al reiniciar el servidor; máximo 20 turnos, se descarta el menos usado). Fotos: `ESC-02` (jueves 18:00) y `ESC-04` (sábado 21:00, cruza la medianoche). Las llamadas se muestrean del histórico ficticio por hora y tipo de día; 200 en 4 h es unas 4 veces el histórico de la franja (~53-55 por día): es un escenario de estrés configurable (`n_llamadas` 1..400). Las resueltas por teléfono no entran a la cola. Sin semilla se usa 2026. Duración operativa: mediana histórica (rótulo «mediana histórica (supuesto; el modelo IA no mejoró la referencia)»; interfaz `EstimadorDuracion` en `turno.py`). El reloj va de 0 a 240; si al llegar a 240 quedan pendientes se permite una prórroga hasta 300.
 
 | Método y ruta | Descripción |
 |---|---|
@@ -142,3 +149,6 @@ La IA SOLO estima dos cantidades. Nunca clasifica, no cambia el código clínico
 | Método y ruta | Descripción |
 |---|---|
 | `GET /api/modelos` | Estado y métricas de ambos modelos (híbrido, modelo puro, fórmula, referencia fuerte, por código, segmentos activos), modo de viaje pedido y en uso, segmentos con IA, rótulos. Sin endpoint de entrenamiento (solo CLI) |
+
+## Límites declarados (resumen técnico)
+La lista completa está en el `README.md` de la raíz («Límites declarados»). En lo que toca al backend: la IA solo estima (la duración operativa está inactiva y el turno usa la mediana); el modelo cambia resultados en 01/02 (ESC-02-S01 24,5 → 14,1 min y pasa a cumplir), por eso el caso expone el resultado con la fórmula; datos ficticios, factores simulados y centroides de zona; simulación sintética y en memoria (200 llamadas ≈ 4× el histórico, R06 aproximado, RETORNANDO como disponible); sin precarga de decisiones; R02 del turno con el reloj simulado y R02 del caso con los segundos reales; el tiempo de decisión no se suma a la llegada; un solo worker, sin autenticación y CSV local sin control de acceso; carpeta de modelos de confianza (pickles); la referencia está en archivos versionados y solo la API/UI la ocultan; abrir una solicitud posterior parte del pasado de referencia (decidir en orden); las métricas son de datos ficticios y no prueban ahorro real.

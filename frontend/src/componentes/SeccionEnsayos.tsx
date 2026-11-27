@@ -1,8 +1,8 @@
 // Sección 1 de «Indicadores»: ensayos (decisiones registradas y tiempo de decisión por modalidad).
 // Recibe las decisiones YA filtradas. Demo académica con datos ficticios.
 import { useMemo } from 'react'
-import { decimal, numero, plural, porcentaje, segundos } from '../formato'
-import { MODALIDADES, resumenEnsayos } from '../indicadores'
+import { decimal, fraccion, numero, plural, porcentaje, segundos } from '../formato'
+import { MODALIDADES, resumenEnsayos, resumenR02 } from '../indicadores'
 import { ENTIDADES } from '../paleta'
 import type { Decision } from '../tipos'
 import BarrasH, { type FilaBarras } from '../graficas/BarrasH'
@@ -15,6 +15,7 @@ const ejeSegundos = (n: number) => `${decimal(n)} s`
 
 export default function SeccionEnsayos({ decisiones }: { decisiones: Decision[] }) {
   const r = useMemo(() => resumenEnsayos(decisiones), [decisiones])
+  const r02 = useMemo(() => resumenR02(decisiones), [decisiones])
   const mediana: FilaBarras[] = r.porModalidad.map((m) => ({
     id: m.modalidad,
     etiqueta: m.modalidad,
@@ -53,6 +54,13 @@ export default function SeccionEnsayos({ decisiones }: { decisiones: Decision[] 
           etiqueta="Mediana de segundos de decisión"
           valor={segundos(r.medianaSeg)}
           nota={`Mediana de ${plural(r.total, 'decisión', 'decisiones')}`}
+        />
+      </div>
+      <div className="cifras-ind" role="group" aria-label="R02 en códigos 01 y 02">
+        <Cifra
+          etiqueta="R02 (≤2 min) en 01/02"
+          valor={fraccion(r02.cumplen, r02.den)}
+          nota="Solo decisiones por escenario (CASO) con móvil asignada: se mide con los segundos reales de la persona. Las del turno se excluyen: su R02 usa el reloj simulado."
         />
       </div>
       <div className="cifras-ind" role="group" aria-label="Decisiones por modalidad">

@@ -591,7 +591,8 @@ def test_api_y_registro_exponen_el_estimador(cliente, tmp_path, monkeypatch):
 
 def test_estimador_duracion_modelo_y_mediana(tmp_path, monkeypatch):
     assert isinstance(turno.estimador_por_defecto(), turno.EstimadorMediana)
-    assert turno.EstimadorMediana.rotulo == "mediana histórica"
+    assert turno.EstimadorMediana.rotulo == (
+        "mediana histórica (supuesto; el modelo IA no mejoró la referencia)")
     escribir_modelos(tmp_path / "m", minutos=10.0)
     usar(monkeypatch, tmp_path / "m", "auto")
     est = turno.estimador_por_defecto()
@@ -625,7 +626,8 @@ def test_turno_usa_modelo_de_duracion_si_esta_activo(cliente, almacen_turnos, tm
 def test_turno_sin_modelo_usa_mediana(cliente, almacen_turnos):
     t = inyectar(almacen_turnos, "ESC-02", [ll("T001", 1)])
     assert isinstance(t.estimador, turno.EstimadorMediana)
-    assert any(r == "Duración operativa: mediana histórica" for r in estado(cliente)["rotulos"])
+    assert any(r == "Duración operativa: mediana histórica (supuesto; el modelo IA no mejoró "
+               "la referencia)" for r in estado(cliente)["rotulos"])
 
 
 # ----------------------------------------------------- artefactos verificables (I5)

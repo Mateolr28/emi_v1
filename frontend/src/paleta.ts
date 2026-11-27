@@ -43,6 +43,8 @@ export const ENTIDADES = {
    * aparece en la sección 5, plegada y con su propia leyenda). No es ASISTIDA (azul) ni un color de estado.
    */
   UNICA: e('unica', 'Valor', 7),
+  /** Sus ensayos frente a la referencia (sección 5b): violeta como Motor, pareja ya validada con el despachador (ΔE 32,8); no comparten gráfica. */
+  SU_DECISION: e('su-decision', 'Su decisión', 7),
 } as const
 
 /** Única forma de construir la serie única: mismo color, nombre propio. */

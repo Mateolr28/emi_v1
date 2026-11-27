@@ -293,22 +293,41 @@ def _recomendacion_apoyo(sim: Simulador, id_solicitud: str, codigo: str, objetiv
 # ------------------------------------------------------------------ serialización
 
 def asignacion_a_dict(a: Asignacion, con_preferencia: bool = True) -> dict:
+    info = _catalogo().moviles.get(a.id_movil)
     d = {"id_movil": a.id_movil, "tipo_movil": a.tipo_movil, "rol": a.rol,
          "zona_origen": a.id_zona_origen, "estado": a.estado, "espera_min": a.espera_min,
          "salida": a.salida.isoformat(), "viaje_min": a.viaje_min, "llegada_min": a.llegada_min,
          "viaje_formula_min": a.viaje_formula_min, "estimador_viaje": a.estimador_viaje,
          "estimador_viaje_motivo": a.estimador_viaje_motivo,
-         "distancia_km": a.distancia_km, "costo": a.costo, "advertencias": list(a.advertencias),
+         "distancia_km": a.distancia_km, "costo": a.costo,
+         # tarifas del catálogo con las que se calculó el costo (explicación del costo)
+         "costo_km": info.costo_km if info else None,
+         "costo_hora": info.costo_hora if info else None,
+         "advertencias": list(a.advertencias),
          "desde_solicitud_min": a.desde_solicitud_min}
     if con_preferencia:
         d["preferencia"] = a.preferencia
     return d
 
 
+def llegada_con_formula(alt: Alternativa) -> tuple[float, bool]:
+    """Llegada de la primera móvil si el viaje se estimara con la fórmula (valle × factor) y si
+    cumpliría el objetivo. Solo cambia el viaje de esa móvil: las reglas y el resto no se tocan.
+    Con la fórmula (o sin dato de fórmula) coincide con la llegada de la alternativa."""
+    primera = alt.asignaciones[0]
+    llegada = alt.llegada_primera_min
+    if primera.estimador_viaje == "modelo" and primera.viaje_formula_min is not None:
+        llegada = llegada - primera.viaje_min + primera.viaje_formula_min
+    objetivo = alt.llegada_primera_min + alt.margen_min
+    return llegada, llegada <= objetivo + EPS
+
+
 def alternativa_a_dict(alt: Alternativa) -> dict:
+    llegada_formula, cumple_formula = llegada_con_formula(alt)
     return {"posicion": alt.posicion,
             "moviles": [asignacion_a_dict(a) for a in alt.asignaciones],
             "llegada_primera_min": alt.llegada_primera_min, "cumple": alt.cumple,
+            "llegada_formula_min": llegada_formula, "cumple_formula": cumple_formula,
             "margen_min": alt.margen_min, "costo_total": alt.costo_total,
             "reglas": list(alt.reglas), "advertencias": list(alt.advertencias),
             "explicacion": alt.explicacion,
@@ -549,10 +568,18 @@ def construir_registro(caso: Caso, id_decision: str, id_sesion: str, modalidad: 
         raise ErrorValidacion("Eligió una móvil que el sistema no sugirió: explique el motivo.")
     alt = ev.alternativa
     medible = caso.tipo_punto != PLAN_AMBULANCIA
+    detalle = [detalle_asignacion(a) for a in ev.asignaciones]
+    if origen == "CASO" and caso.codigo in ("01", "02"):
+        # R02 (paso a despacho <= 120 s) con los segundos reales de la persona. Se guarda dentro
+        # de cada elemento del detalle (sin columnas nuevas). En el turno (origen SIMULACION) el
+        # reloj es simulado y no se mide aquí. Una decisión pendiente no despacha: sin R02.
+        cumple_r02 = reglas.evaluar_r02(segundos_decision)
+        for d in detalle:
+            d["cumple_r02"] = cumple_r02
     return {**base, "posicion_sugerida": ev.posicion_sugerida, "fue_sugerida": ev.fue_sugerida,
             "tipo_plan": ev.tipo_plan, "r04_en_condiciones": ev.r04_en_condiciones, "moviles": [a.id_movil for a in ev.asignaciones],
             "roles": [a.rol for a in ev.asignaciones],
-            "detalle_json": [detalle_asignacion(a) for a in ev.asignaciones],
+            "detalle_json": detalle,
             "primera_llegada_min": min(a.llegada_min for a in ev.asignaciones),
             "llegada_ambulancia_min": ev.llegada_ambulancia_min,
             "cumple": alt.cumple if medible else None,
@@ -623,3 +650,32 @@ def revision(caso: Caso, decision: dict) -> dict:
                 "cumple_elegida": el["cumple"], "cumple_referencia": ref["cumple"],
                 "km_elegido": el["km"], "km_referencia": ref["km"],
                 "costo_elegido": el["costo"], "costo_referencia": ref["costo"]}}
+
+
+def comparar_sesion(decisiones: list[dict]) -> list[dict]:
+    """Una fila por decisión (ya filtradas por sesión y origen CASO por quien llama): lo elegido y
+    la referencia evaluada en el mismo estado (reutiliza `revision`). Las pendientes no se
+    comparan (no hay elección que medir)."""
+    filas = []
+    for d in decisiones:
+        if d["origen"] != "CASO" or not d["moviles"]:
+            continue
+        try:
+            rev = revision(abrir_caso(d["id_solicitud"], d["orden"]), d)
+        except (ErrorNoEncontrado, ErrorEstado):
+            continue
+        c = rev["comparacion"]
+        ref = rev["evaluacion_referencia"]
+        filas.append({
+            "id_decision": d["id_decision"], "id_escenario": d["id_escenario"],
+            "id_solicitud": d["id_solicitud"], "orden": d["orden"], "codigo": d["codigo_emi"],
+            "modalidad": d["modalidad"], "tipo_plan": d["tipo_plan"],
+            "estimador_viaje": next((m.get("estimador_viaje") for m in d["detalle"]), None),
+            "elegido": {"moviles": d["moviles"], "llegada_min": c["llegada_elegida_min"],
+                        "cumple": c["cumple_elegida"], "km": c["km_elegido"],
+                        "costo": c["costo_elegido"]},
+            "referencia": {"moviles": [r["id_movil"] for r in rev["referencia"]],
+                           "llegada_min": ref["llegada_min"], "cumple": ref["cumple"],
+                           "km": ref["km"], "costo": ref["costo"]},
+            "misma_movil": c["misma_movil"]})
+    return filas

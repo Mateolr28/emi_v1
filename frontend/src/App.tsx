@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { obtenerCatalogo, obtenerEscenarios, obtenerSolicitudes } from './api'
 import BarraSuperior, { type Vista } from './componentes/BarraSuperior'
 import CasoVista, { type EstadoCasoParaBarra } from './componentes/CasoVista'
 import PanelModelos from './componentes/PanelModelos'
-import IndicadoresVista from './componentes/IndicadoresVista'
+// Carga diferida: las gráficas de Indicadores no se descargan hasta abrir esa vista.
+const IndicadoresVista = lazy(() => import('./componentes/IndicadoresVista'))
 import TurnoVista from './componentes/TurnoVista'
 import Cola, { type EstadoCarga } from './componentes/Cola'
 import { leerRegistro, solicitudesDecididas } from './almacen'
@@ -161,9 +162,18 @@ export default function App() {
         onModelos={() => setModelosAbierto(true)}
         inicio={barra.inicio}
         congelado={barra.congelado}
+        r02={vista === 'caso' && barra.r02 === true}
       />
       {vista === 'indicadores' ? (
-        <IndicadoresVista />
+        <Suspense
+          fallback={
+            <main className="indicadores">
+              <p className="estado-carga">Cargando indicadores…</p>
+            </main>
+          }
+        >
+          <IndicadoresVista idSesion={idSesion} />
+        </Suspense>
       ) : vista === 'turno' ? (
         <TurnoVista
           modalidad={modalidad}

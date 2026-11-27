@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import 'leaflet/dist/leaflet.css'
 import { MapContainer, Marker, TileLayer, Tooltip } from 'react-leaflet'
+import ControlesMapa, { ATRIBUCION_OSM } from './ControlesMapa'
 import { colocarLlamadas, colocarMoviles } from '../colocacion'
 import { etiquetaEstado } from '../etiquetas'
 import { CENTRO, iconoDeSolicitud, iconoLlamada, iconoMovil } from '../marcadores'
@@ -50,10 +51,18 @@ export default function MapaTurno({ flota, llamadas, seleccionada, resaltadas }:
   return (
     <div className="mapa-contenedor">
       <div role="region" aria-label="Mapa táctico del turno">
-        <MapContainer center={CENTRO} zoom={12} scrollWheelZoom className="mapa">
+        <MapContainer
+          center={CENTRO}
+          zoom={12}
+          scrollWheelZoom
+          className="mapa"
+          zoomControl={false}
+          attributionControl={false}
+        >
+          <ControlesMapa />
           <TileLayer
             url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
-            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+            attribution={ATRIBUCION_OSM}
             maxZoom={19}
           />
           <Encuadre solicitud={posSeleccionada} elegidas={elegidas} />
@@ -113,8 +122,8 @@ export default function MapaTurno({ flota, llamadas, seleccionada, resaltadas }:
         </ul>
       </div>
       <p className="nota-mapa">
-        Posiciones aproximadas en centroides de zona; sin rutas ni tráfico en vivo. El mapa base
-        requiere internet. La información de los marcadores también está en las tablas.
+        Posiciones aproximadas en centroides de zona; sin rutas ni tráfico en vivo (el tráfico es un
+        factor horario ficticio). El mapa base requiere internet. La información de los marcadores también está en las tablas.
       </p>
     </div>
   )

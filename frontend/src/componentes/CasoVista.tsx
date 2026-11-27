@@ -160,6 +160,7 @@ export default function CasoVista({
         previo={previo?.cuerpo ?? null}
         onEstado={onEstado}
         onResaltadas={setResaltadas}
+        medirR02
         etiquetaSalir="Caso nuevo"
         onSalir={onNuevo}
         mensajeSalidaIncierta={CONFIRMAR_SALIDA_INCIERTA}

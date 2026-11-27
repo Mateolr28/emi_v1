@@ -22,6 +22,8 @@ export interface EstadoCasoParaBarra {
   congelado: number | null
   /** Envío en curso o de resultado desconocido: se bloquean modalidad, escenario y cola. */
   ocupado: boolean
+  /** R02 aplica a este caso (código 01/02 en el caso por escenario): el cronómetro avisa al pasar de 2 min. */
+  r02?: boolean
 }
 
 /** Campos comunes del cuerpo de una decisión; cada vista añade los suyos (solicitud o llamada). */
@@ -57,6 +59,8 @@ interface Props<C, R extends { id_decision: string }> {
   accionesTerminal?: ReactNode
   /** Contenido bajo el bloque de decisión (revisión de referencia). */
   pie?: ReactNode
+  /** Caso por escenario: en códigos 01/02 el cronómetro mide R02 (segundos reales, meta 120 s). */
+  medirR02?: boolean
 }
 
 /** Elección que corresponde a una decisión ya enviada (modo solo lectura / reintento). */
@@ -92,6 +96,7 @@ export default function PanelDecision<C, R extends { id_decision: string }>({
   accionesGuardado,
   accionesTerminal,
   pie,
+  medirR02 = false,
 }: Props<C, R>) {
   const soloLectura = previo !== null
   const { estado } = envio
@@ -130,8 +135,9 @@ export default function PanelDecision<C, R extends { id_decision: string }>({
       inicio,
       congelado,
       ocupado: envio.ocupado,
+      r02: medirR02 && (caso.codigo_vigente === '01' || caso.codigo_vigente === '02'),
     })
-  }, [caso.instante, estado.tipo, envio.ocupado, inicio, congelado, onEstado])
+  }, [caso.instante, caso.codigo_vigente, estado.tipo, envio.ocupado, inicio, congelado, medirR02, onEstado])
 
   const alternativas = useMemo(() => caso.recomendacion?.alternativas ?? [], [caso])
   const bloqueado = !envio.editable

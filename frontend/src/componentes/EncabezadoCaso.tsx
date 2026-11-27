@@ -44,6 +44,14 @@ export default function EncabezadoCaso({ caso, refTitulo }: Props) {
       </dl>
       <p>
         <strong>{sol.motivo_consulta}</strong> · {sol.discriminador}
+        {caso.modalidad === 'ASISTIDA' && caso.posible_traslado === true && (
+          <>
+            {' '}
+            <span className="insignia traslado" title="Motivo o discriminador que sugiere un posible traslado (D06)">
+              Posible traslado
+            </span>
+          </>
+        )}
       </p>
       <p className="detalle">{lugarSolicitud(sol)}</p>
     </header>

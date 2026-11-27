@@ -71,7 +71,7 @@ PASO_MAX_MIN = 60
 META_R02_MIN = reglas.R02_META_SEG / 60
 AVISO = "Demo académica con datos ficticios"
 CODIGOS = ("01", "02", "07", "03", "06")
-ROTULO_DURACION = "mediana histórica"
+ROTULO_DURACION = "mediana histórica (supuesto; el modelo IA no mejoró la referencia)"
 ROTULO_R02 = ("R02 medido con el reloj simulado (paso de 1–15 min), no con los segundos de "
               "decisión")
 ROTULO_R06 = "la móvil desviada parte desde su zona de origen (aproximación)"

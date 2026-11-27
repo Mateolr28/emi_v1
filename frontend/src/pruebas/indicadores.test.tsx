@@ -44,7 +44,7 @@ const figuras = () => [...document.querySelectorAll<HTMLElement>('figure.grafica
 describe('vista Indicadores', () => {
   it('muestra el rótulo permanente, la hora de la última carga y recarga solo con «Actualizar»', async () => {
     const llamadas = simular()
-    render(<IndicadoresVista />)
+    render(<IndicadoresVista idSesion="sesion-prueba" />)
     expect(screen.getByText('Demo académica con datos ficticios')).toBeTruthy()
     await screen.findByText(/Última carga: \d{2}:\d{2}:\d{2}/)
     const cargas = () => llamadas.filter((u) => u === '/api/decisiones').length
@@ -56,7 +56,7 @@ describe('vista Indicadores', () => {
 
   it('estado vacío amable si no hay decisiones', async () => {
     simular([])
-    render(<IndicadoresVista />)
+    render(<IndicadoresVista idSesion="sesion-prueba" />)
     await screen.findByText(
       'Aún no hay decisiones registradas: haga ensayos en Caso por escenario o Simulación de turno.',
     )
@@ -67,7 +67,7 @@ describe('vista Indicadores', () => {
 
   it('los filtros reducen las secciones de ensayos y avisan si nada coincide', async () => {
     simular()
-    render(<IndicadoresVista />)
+    render(<IndicadoresVista idSesion="sesion-prueba" />)
     const u = userEvent.setup()
     await screen.findByText('Decisiones registradas')
     expect(cifra('Decisiones registradas')).toBe('5')
@@ -84,7 +84,7 @@ describe('vista Indicadores', () => {
 
   it('«Ver tabla» muestra los mismos números que la gráfica', async () => {
     simular()
-    render(<IndicadoresVista />)
+    render(<IndicadoresVista idSesion="sesion-prueba" />)
     const u = userEvent.setup()
     await screen.findByText('Decisiones registradas')
     const ensayos = figuras().filter((f) => f.dataset.grafica !== undefined)
@@ -115,7 +115,7 @@ describe('vista Indicadores', () => {
 
   it('la tabla del R04 trae las dos llegadas y r04_en_condiciones', async () => {
     simular()
-    render(<IndicadoresVista />)
+    render(<IndicadoresVista idSesion="sesion-prueba" />)
     const u = userEvent.setup()
     await screen.findByText('Decisiones registradas')
     const r04 = document.querySelector<HTMLElement>('[data-grafica="g-r04"]')!
@@ -131,7 +131,7 @@ describe('vista Indicadores', () => {
 
   it('ninguna gráfica tiene doble eje: un solo eje por figura, y todas tienen tabla y texto alternativo', async () => {
     simular()
-    render(<IndicadoresVista />)
+    render(<IndicadoresVista idSesion="sesion-prueba" />)
     const u = userEvent.setup()
     await screen.findByText('Decisiones registradas')
     await u.click(screen.getByText(/Ver la comparación despachador/))
@@ -155,7 +155,7 @@ describe('vista Indicadores', () => {
 
   it('el tooltip aparece al pasar el ratón y al enfocar con el teclado', async () => {
     simular()
-    render(<IndicadoresVista />)
+    render(<IndicadoresVista idSesion="sesion-prueba" />)
     const u = userEvent.setup()
     await screen.findByText('Decisiones registradas')
     const fig = document.querySelector<HTMLElement>('[data-grafica="g-modalidad-seg"]')!
@@ -172,7 +172,7 @@ describe('vista Indicadores', () => {
 
   it('km y costo: el R04 de 2 móviles cuenta una vez en la gráfica y en las cifras', async () => {
     simular([DECISIONES[0]])
-    render(<IndicadoresVista />)
+    render(<IndicadoresVista idSesion="sesion-prueba" />)
     await screen.findByText('Decisiones registradas')
     expect(screen.getByText('5,0 km', { selector: '.cifra-valor' })).toBeTruthy()
     expect(screen.getByText('$60.000 COP', { selector: '.cifra-valor' })).toBeTruthy()
@@ -180,7 +180,7 @@ describe('vista Indicadores', () => {
 
   it('la línea base va separada, rotulada y con los valores originales', async () => {
     simular()
-    render(<IndicadoresVista />)
+    render(<IndicadoresVista idSesion="sesion-prueba" />)
     const u = userEvent.setup()
     await screen.findByText('Decisiones registradas')
     const sec = (await screen.findByRole('heading', { name: /6\. Línea base ficticia/ })).closest('section')!
@@ -206,7 +206,7 @@ describe('vista Indicadores', () => {
 
   it('modelos IA: MAE por código, segmentos con IA y el rótulo de datos ficticios', async () => {
     simular()
-    render(<IndicadoresVista />)
+    render(<IndicadoresVista idSesion="sesion-prueba" />)
     await screen.findByText('Decisiones registradas')
     const sec = (await screen.findByRole('heading', { name: /7\. Modelos IA/ })).closest('section')!
     await within(sec).findByText(/El viaje usa IA en los códigos 01, 02 y la fórmula en 07, 03, 06/)
@@ -219,7 +219,7 @@ describe('vista Indicadores', () => {
 describe('comparación con la referencia (banco)', () => {
   it('arranca plegada, con su aviso visible, y no dibuja nada hasta abrirla', async () => {
     simular()
-    render(<IndicadoresVista />)
+    render(<IndicadoresVista idSesion="sesion-prueba" />)
     await screen.findByText('Decisiones registradas')
     const sec = (await screen.findByRole('heading', { name: /5\. Comparación con la referencia/ })).closest('section')!
     expect((sec.querySelector('details') as HTMLDetailsElement).open).toBe(false)
@@ -237,7 +237,7 @@ describe('comparación con la referencia (banco)', () => {
 
   it('cumplimiento con denominador explícito en la tabla', async () => {
     simular()
-    render(<IndicadoresVista />)
+    render(<IndicadoresVista idSesion="sesion-prueba" />)
     const u = userEvent.setup()
     await screen.findByText('Decisiones registradas')
     await u.click(screen.getByText(/Ver la comparación despachador/))
@@ -326,7 +326,7 @@ describe('vista Indicadores: robustez y accesibilidad', () => {
       }),
     )
     simular(muchos)
-    render(<IndicadoresVista />)
+    render(<IndicadoresVista idSesion="sesion-prueba" />)
     const u = userEvent.setup()
     await screen.findByText('Decisiones registradas')
     const fig = document.querySelector<HTMLElement>('[data-grafica="g-r04"]')!
@@ -341,7 +341,7 @@ describe('vista Indicadores: robustez y accesibilidad', () => {
 
   it('con un solo plan R04 no hay aviso de recorte', async () => {
     simular()
-    render(<IndicadoresVista />)
+    render(<IndicadoresVista idSesion="sesion-prueba" />)
     await screen.findByText('Decisiones registradas')
     expect(screen.queryByText(/Se grafican los/)).toBeNull()
   })
@@ -355,7 +355,7 @@ describe('vista Indicadores: robustez y accesibilidad', () => {
         url.startsWith('/api/banco/resumen') ? Response.json({ detail: 'caído' }, { status: 500 }) : base(url),
       ),
     )
-    render(<IndicadoresVista />)
+    render(<IndicadoresVista idSesion="sesion-prueba" />)
     const u = userEvent.setup()
     await screen.findByText(/Última carga: \d{2}:\d{2}:\d{2} \(con errores\)/)
     expect(cifra('Decisiones registradas')).toBe('5')
@@ -375,7 +375,7 @@ describe('vista Indicadores: robustez y accesibilidad', () => {
         fallar && url === '/api/decisiones' ? Response.json({ detail: 'sin conexión' }, { status: 500 }) : base(url),
       ),
     )
-    render(<IndicadoresVista />)
+    render(<IndicadoresVista idSesion="sesion-prueba" />)
     const u = userEvent.setup()
     await screen.findByText(/Última carga: \d{2}:\d{2}:\d{2}$/)
     fallar = true
@@ -389,7 +389,7 @@ describe('vista Indicadores: robustez y accesibilidad', () => {
   it('descarta con un aviso discreto las decisiones sin los campos mínimos', async () => {
     const mala = { ...DECISIONES[1], id_decision: undefined } as unknown as Decision
     simular([...DECISIONES, mala])
-    render(<IndicadoresVista />)
+    render(<IndicadoresVista idSesion="sesion-prueba" />)
     await screen.findByText('Decisiones registradas')
     expect(screen.getByText(/Se descartó 1 decisión por no tener los campos mínimos/)).toBeTruthy()
     expect(cifra('Decisiones registradas')).toBe('5')
@@ -397,21 +397,21 @@ describe('vista Indicadores: robustez y accesibilidad', () => {
 
   it('cada sección tiene un solo h2 (el estado vacío usa h3)', async () => {
     simular()
-    render(<IndicadoresVista />)
+    render(<IndicadoresVista idSesion="sesion-prueba" />)
     await screen.findByText('Decisiones registradas')
     for (const sec of document.querySelectorAll('section.seccion-ind')) {
       expect(sec.querySelectorAll('h2'), sec.id).toHaveLength(1)
     }
     cleanup()
     simular([])
-    render(<IndicadoresVista />)
+    render(<IndicadoresVista idSesion="sesion-prueba" />)
     await screen.findByText('Sin ensayos todavía')
     expect(screen.getByRole('heading', { name: 'Sin ensayos todavía' }).tagName).toBe('H3')
   })
 
   it('tabindex itinerante: una parada por gráfica y flechas, Inicio y Fin entre filas', async () => {
     simular()
-    render(<IndicadoresVista />)
+    render(<IndicadoresVista idSesion="sesion-prueba" />)
     const u = userEvent.setup()
     await screen.findByText('Decisiones registradas')
     const fig = document.querySelector<HTMLElement>('[data-grafica="g-cumplimiento"]')!
@@ -434,7 +434,7 @@ describe('vista Indicadores: robustez y accesibilidad', () => {
 
   it('la fila de «Primera llegada por clase» es un resumen (n, cumplen, mediana, mín, máx); el detalle queda en la tabla', async () => {
     simular()
-    render(<IndicadoresVista />)
+    render(<IndicadoresVista idSesion="sesion-prueba" />)
     const u = userEvent.setup()
     await screen.findByText('Decisiones registradas')
     const fig = document.querySelector<HTMLElement>('[data-grafica="g-llegada-clase"]')!
@@ -455,7 +455,7 @@ describe('vista Indicadores: robustez y accesibilidad', () => {
 
   it('el tooltip de un punto no lo pisa el de la fila al mover el ratón', async () => {
     simular()
-    render(<IndicadoresVista />)
+    render(<IndicadoresVista idSesion="sesion-prueba" />)
     const u = userEvent.setup()
     await screen.findByText('Decisiones registradas')
     const fig = document.querySelector<HTMLElement>('[data-grafica="g-r04"]')!
@@ -475,7 +475,7 @@ describe('vista Indicadores: robustez y accesibilidad', () => {
 
   it('línea base: KPI con es-CO, unidad junto al valor y texto original en title; «Los N KPI» sale de la lista', async () => {
     simular()
-    render(<IndicadoresVista />)
+    render(<IndicadoresVista idSesion="sesion-prueba" />)
     await screen.findByText('Decisiones registradas')
     const sec = (await screen.findByRole('heading', { name: /6\. Línea base ficticia/ })).closest('section')!
     expect(within(sec).getByText('Los 8 KPI y su línea base ficticia')).toBeTruthy()
@@ -492,7 +492,7 @@ describe('vista Indicadores: robustez y accesibilidad', () => {
 
   it('P90: la marca principal es la meta del KPI (llave en la leyenda y columna «Meta P90») y el objetivo de la clase es secundario', async () => {
     simular()
-    render(<IndicadoresVista />)
+    render(<IndicadoresVista idSesion="sesion-prueba" />)
     await screen.findByText('Decisiones registradas')
     const fig = document.querySelector<HTMLElement>('[data-grafica="g-base-p90"]')!
     const leyenda = within(fig).getByRole('list', { name: 'Leyenda' }).textContent
@@ -511,7 +511,7 @@ describe('vista Indicadores: robustez y accesibilidad', () => {
 describe('banco: total aparte, no atendidas y traslado', () => {
   it('separa la fila Total, aclara dónde se excluye y muestra no atendidas y el bloque de traslado', async () => {
     simular()
-    render(<IndicadoresVista />)
+    render(<IndicadoresVista idSesion="sesion-prueba" />)
     const u = userEvent.setup()
     await screen.findByText('Decisiones registradas')
     await u.click(screen.getByText(/Ver la comparación despachador/))

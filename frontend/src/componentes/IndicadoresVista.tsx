@@ -16,6 +16,7 @@ import { useIndicadores } from '../useIndicadores'
 import { AvisoRecarga } from './IndicadoresComunes'
 import { SeccionBanco } from './SeccionBanco'
 import SeccionClase from './SeccionClase'
+import { SeccionComparacion } from './SeccionComparacion'
 import SeccionEnsayos from './SeccionEnsayos'
 import SeccionKmCosto from './SeccionKmCosto'
 import { SeccionLineaBase } from './SeccionLineaBase'
@@ -46,7 +47,7 @@ function Filtro({ id, etiqueta, valor, opciones, onCambio }: PropsFiltro) {
   )
 }
 
-export default function IndicadoresVista() {
+export default function IndicadoresVista({ idSesion }: { idSesion: string }) {
   const datos = useIndicadores()
   const [filtros, setFiltros] = useState<Filtros>(SIN_FILTROS)
   const todas = datos.decisiones.datos
@@ -82,7 +83,7 @@ export default function IndicadoresVista() {
         />
         <Filtro
           id="f-codigo"
-          etiqueta="Código EMI"
+          etiqueta="Código de clasificación"
           valor={filtros.codigo}
           opciones={CODIGOS.map((c) => ({ valor: c, texto: c }))}
           onCambio={cambiar('codigo')}
@@ -150,6 +151,7 @@ export default function IndicadoresVista() {
       )}
 
       <SeccionBanco banco={datos.banco} />
+      <SeccionComparacion idSesion={idSesion} recarga={datos.ultimaCarga} />
       <SeccionLineaBase indicadores={datos.indicadores} />
       <SeccionModelos modelos={datos.modelos} />
     </main>

@@ -1,5 +1,5 @@
-import { etiquetaEstado, etiquetaRol } from '../etiquetas'
-import { cop, kilometros, minutos, textoMargen } from '../formato'
+import { etiquetaEstado, etiquetaPreferencia, etiquetaRol } from '../etiquetas'
+import { cop, kilometros, minutos, numero, pesos, textoMargen } from '../formato'
 import type { Alternativa, Asignacion, Caso } from '../tipos'
 import { nombreZona, sustituirZonas, type MapaZonas } from '../zonas'
 import InsigniaIA, { FormulaVisible } from './InsigniaIA'
@@ -15,6 +15,29 @@ interface Props {
 
 function esAmbulancia(a: Asignacion) {
   return a.tipo_movil === 'TAM' || a.tipo_movil === 'TAB'
+}
+
+/** Compatibilidad del tipo de móvil con el código (solo ASISTIDA: la tarjeta no existe en MANUAL). */
+function EtiquetaPreferencia({ a }: { a: Asignacion }) {
+  const texto = etiquetaPreferencia(a.preferencia)
+  if (!texto) return null
+  return (
+    <span className={`insignia preferencia pref-${(a.preferencia ?? '').toLowerCase()}`} title="Compatibilidad del tipo de móvil con el código">
+      {texto}
+    </span>
+  )
+}
+
+/** Tarifas con las que se calculó el costo: «tarifa $1.800/km · $32.000/h». */
+function Tarifa({ a }: { a: Asignacion }) {
+  if (a.costo_km === null || a.costo_km === undefined || a.costo_hora === null || a.costo_hora === undefined) {
+    return null
+  }
+  return (
+    <span className="detalle tarifa">
+      tarifa {pesos(a.costo_km)}/km · {pesos(a.costo_hora)}/h
+    </span>
+  )
 }
 
 export default function TarjetaAlternativa({
@@ -33,6 +56,16 @@ export default function TarjetaAlternativa({
     new Set([...alt.advertencias, ...alt.moviles.flatMap((m) => m.advertencias)]),
   )
   const desde = caso.medido_desde === 'la reclasificación' ? 'la reclasificación' : 'la solicitud'
+  // Si el modelo IA estimó el viaje de la primera móvil, se muestra qué habría dado la fórmula.
+  const decideModelo = alt.moviles[0]?.estimador_viaje === 'modelo'
+  const conFormula =
+    decideModelo && alt.llegada_formula_min !== undefined && alt.cumple_formula !== undefined
+      ? {
+          llegada: alt.llegada_formula_min,
+          cumple: alt.cumple_formula,
+          exceso: alt.llegada_formula_min - (alt.llegada_primera_min + alt.margen_min),
+        }
+      : null
   return (
     <article className={`tarjeta${seleccionada ? ' seleccionada' : ''}`}>
       <header className="tarjeta-cabecera">
@@ -50,7 +83,8 @@ export default function TarjetaAlternativa({
         <div className="r04">
           <p className="r04-linea">
             <strong>1.º {vmd.id_movil}</strong> ({vmd.tipo_movil}, {etiquetaRol(vmd.rol)}) llega en{' '}
-            <strong>{minutos(vmd.llegada_min)}</strong>
+            <strong>{minutos(vmd.llegada_min)}</strong> <EtiquetaPreferencia a={vmd} />{' '}
+            <Tarifa a={vmd} />
             {vmd.estimador_viaje === 'modelo' && (
               <>
                 {' '}· viaje {minutos(vmd.viaje_min)}
@@ -60,7 +94,8 @@ export default function TarjetaAlternativa({
           </p>
           <p className="r04-linea">
             <strong>2.º {amb.id_movil}</strong> ({amb.tipo_movil}, {etiquetaRol(amb.rol)}) llega en{' '}
-            <strong>{minutos(alt.llegada_ambulancia_min ?? amb.llegada_min)}</strong>
+            <strong>{minutos(alt.llegada_ambulancia_min ?? amb.llegada_min)}</strong>{' '}
+            <EtiquetaPreferencia a={amb} /> <Tarifa a={amb} />
             {amb.espera_min > 0 && <> · espera de {minutos(amb.espera_min)} hasta liberarse</>}
             {amb.estimador_viaje === 'modelo' && (
               <>
@@ -79,7 +114,8 @@ export default function TarjetaAlternativa({
         <ul className="moviles-tarjeta">
           {alt.moviles.map((m) => (
             <li key={m.id_movil}>
-              <strong>{m.id_movil}</strong> ({m.tipo_movil}) · {etiquetaRol(m.rol)}
+              <strong>{m.id_movil}</strong> ({m.tipo_movil}) · {etiquetaRol(m.rol)}{' '}
+              <EtiquetaPreferencia a={m} />
               <br />
               <span className="detalle">
                 {etiquetaEstado(m.estado)} en {nombreZona(m.zona_origen, zonas)}
@@ -87,6 +123,8 @@ export default function TarjetaAlternativa({
                 {' · '}viaje {minutos(m.viaje_min)}
                 <FormulaVisible a={m} /> <InsigniaIA a={m} />
               </span>
+              <br />
+              <Tarifa a={m} />
             </li>
           ))}
         </ul>
@@ -111,6 +149,12 @@ export default function TarjetaAlternativa({
         </div>
       </dl>
       <p className={`margen ${alt.cumple ? 'cumple' : 'excede'}`}>{textoMargen(alt)}</p>
+      {conFormula && (
+        <p className={`con-formula ${conFormula.cumple ? 'cumple' : 'excede'}`}>
+          Con la fórmula: llegada {minutos(conFormula.llegada)} (
+          {conFormula.cumple ? 'cumple' : `excede en ${numero(Math.max(conFormula.exceso, 0), 1)} min`})
+        </p>
+      )}
 
       {alt.ambulancia_pendiente && (
         <p className="nota-advertencia">Ambulancia pendiente de asignar.</p>

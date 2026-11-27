@@ -36,6 +36,15 @@ export const ROL: Record<string, string> = {
   TRASLADO: 'Traslado',
 }
 
+export const PREFERENCIA: Record<string, string> = {
+  PREFERIDA: 'Preferida',
+  PERMITIDA: 'Permitida',
+  NO_RECOMENDADA: 'No recomendada',
+  SOLO_ESTABILIZACION: 'Solo estabilización',
+}
+
+export const etiquetaPreferencia = (p: string | undefined) => (p ? (PREFERENCIA[p] ?? null) : null)
+
 export const etiquetaTipoPunto = (t: string) => TIPO_PUNTO[t] ?? t
 export const etiquetaEstado = (e: string) => ESTADO_MOVIL[e] ?? e
 export const etiquetaRol = (r: string) => ROL[r] ?? r

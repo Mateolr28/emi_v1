@@ -22,6 +22,12 @@ export function cop(n: number | null | undefined): string {
   return `$${Math.round(n).toLocaleString(LOCALE, { maximumFractionDigits: 0, useGrouping: true })} COP`
 }
 
+/** Tarifa en pesos sin la sigla: «$1.800» (para «$1.800/km»). */
+export function pesos(n: number | null | undefined): string {
+  if (n === null || n === undefined || Number.isNaN(n)) return '—'
+  return `$${Math.round(n).toLocaleString(LOCALE, { maximumFractionDigits: 0, useGrouping: true })}`
+}
+
 /** Cronómetro mm:ss a partir de segundos. */
 export function reloj(segundos: number): string {
   const s = Math.max(0, Math.floor(segundos))

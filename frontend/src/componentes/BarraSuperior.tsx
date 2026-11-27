@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { instanteEscenario, reloj } from '../formato'
+import { META_R02_SEG } from '../indicadores'
 import type { Modalidad } from '../tipos'
 
 interface PropsCrono {
@@ -7,9 +8,11 @@ interface PropsCrono {
   inicio: number | null
   /** Segundos congelados en el primer intento de confirmar. */
   congelado: number | null
+  /** R02 aplica (01/02 en el caso por escenario): aviso visual y textual al pasar de 120 s. */
+  r02?: boolean
 }
 
-function Cronometro({ inicio, congelado }: PropsCrono) {
+function Cronometro({ inicio, congelado, r02 = false }: PropsCrono) {
   const [ahora, setAhora] = useState(() => performance.now())
   useEffect(() => {
     if (inicio === null || congelado !== null) return
@@ -17,13 +20,26 @@ function Cronometro({ inicio, congelado }: PropsCrono) {
     return () => clearInterval(id)
   }, [inicio, congelado])
   const segundos = congelado !== null ? congelado : inicio === null ? 0 : (ahora - inicio) / 1000
+  const excede = r02 && segundos > META_R02_SEG
   return (
-    <div className="indicador" title="Tiempo desde que se abrió el caso">
+    <div
+      className={`indicador${excede ? ' r02-excedido' : ''}`}
+      title={
+        r02
+          ? 'Tiempo desde que se abrió el caso. R02: en los códigos 01 y 02 la decisión debe tomarse en 2 min o menos.'
+          : 'Tiempo desde que se abrió el caso'
+      }
+    >
       <span className="indicador-etiqueta">Cronómetro del caso</span>
       <span className="indicador-valor mono" aria-live="off">
         {reloj(segundos)}
         {congelado !== null && <span className="congelado"> · detenido</span>}
       </span>
+      {excede && (
+        <span className="r02-aviso" role="status">
+          <span aria-hidden="true">⚠ </span>R02: más de 2 min
+        </span>
+      )}
     </div>
   )
 }
@@ -47,6 +63,8 @@ interface Props {
   onModelos: () => void
   inicio: number | null
   congelado: number | null
+  /** R02 aplica al caso abierto (01/02): el cronómetro avisa al superar 120 s. */
+  r02?: boolean
 }
 
 export default function BarraSuperior({
@@ -62,6 +80,7 @@ export default function BarraSuperior({
   onModelos,
   inicio,
   congelado,
+  r02 = false,
 }: Props) {
   return (
     <header className="barra">
@@ -124,7 +143,7 @@ export default function BarraSuperior({
         >
           Modelos IA
         </button>
-        {vista !== 'indicadores' && <Cronometro inicio={inicio} congelado={congelado} />}
+        {vista !== 'indicadores' && <Cronometro inicio={inicio} congelado={congelado} r02={r02} />}
       </div>
     </header>
   )

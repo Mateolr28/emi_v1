@@ -96,7 +96,9 @@ def _mensaje_validacion(e: dict) -> str:
     if tipo == "finite_number":
         return "debe ser un número finito"
     if tipo in ("enum", "literal_error"):
-        return f"valor no permitido (opciones: {ctx.get('expected', 'ver documentación')})"
+        # Pydantic escribe «'A' or 'B'» (inglés): se traduce el conector
+        opciones = str(ctx.get("expected", "ver documentación")).replace(" or ", " o ")
+        return f"valor no permitido (opciones: {opciones})"
     if tipo in ("int_parsing", "int_from_float", "int_type"):
         return "debe ser un número entero"
     if tipo in ("float_parsing", "float_type"):
@@ -114,7 +116,10 @@ def _mensaje_validacion(e: dict) -> str:
 async def _validacion(_request, exc: RequestValidationError):
     partes = []
     for e in exc.errors():
-        campo = ".".join(str(x) for x in e.get("loc", ()) if x not in ("body", "query", "path"))
+        loc = [x for x in e.get("loc", ()) if x not in ("body", "query", "path")]
+        if e.get("type") in ("json_invalid", "model_attributes_type", "model_type"):
+            loc = [x for x in loc if not isinstance(x, int)]   # posición del error, no un campo
+        campo = ".".join(str(x) for x in loc)
         partes.append(f"{campo or 'solicitud'}: {_mensaje_validacion(e)}")
     return _error(422, "Solicitud inválida (" + "; ".join(partes) + ").")
 
@@ -318,6 +323,15 @@ def decisiones(escenario: str | None = None, codigo: str | None = None,
                modalidad: str | None = None, origen: str | None = None):
     return registro.listar({"escenario": escenario, "codigo": codigo, "modalidad": modalidad,
                             "origen": origen})
+
+
+@router.get("/decisiones/comparacion")
+def comparacion(id_sesion: str = Query(pattern=PATRON_ID)):
+    """Solo lectura: de los puntos (origen CASO) que ESTA sesión ya decidió, lo elegido frente a la
+    referencia evaluada en el mismo estado con el mismo estimador. Nunca incluye puntos que la
+    sesión no decidió ni los de otras sesiones."""
+    return {"id_sesion": id_sesion, "aviso": AVISO, "comparaciones": casos.comparar_sesion(
+        registro.listar({"id_sesion": id_sesion, "origen": "CASO"}))}
 
 
 @router.get("/decisiones/participaciones")
