@@ -28,13 +28,15 @@ function Cronometro({ inicio, congelado }: PropsCrono) {
   )
 }
 
-export type Vista = 'caso' | 'turno'
+export type Vista = 'caso' | 'turno' | 'indicadores'
 
 interface Props {
   vista: Vista
   onVista: (v: Vista) => void
   /** No se puede cambiar de vista con un envío en curso o sin confirmar. */
   vistaBloqueada: boolean
+  /** Por qué no se puede cambiar de vista (title de las pestañas bloqueadas). */
+  ayudaVista?: string
   instante: string | null
   modalidad: Modalidad
   modalidadBloqueada: boolean
@@ -51,6 +53,7 @@ export default function BarraSuperior({
   vista,
   onVista,
   vistaBloqueada,
+  ayudaVista = 'Hay una decisión en curso o sin confirmar.',
   instante,
   modalidad,
   modalidadBloqueada,
@@ -69,6 +72,7 @@ export default function BarraSuperior({
           [
             ['caso', 'Caso por escenario'],
             ['turno', 'Simulación de turno'],
+            ['indicadores', 'Indicadores'],
           ] as const
         ).map(([id, texto]) => (
           <button
@@ -77,7 +81,7 @@ export default function BarraSuperior({
             className={vista === id ? 'activa' : ''}
             aria-current={vista === id ? 'page' : undefined}
             disabled={vistaBloqueada && vista !== id}
-            title={vistaBloqueada && vista !== id ? 'Hay una decisión en curso o sin confirmar.' : undefined}
+            title={vistaBloqueada && vista !== id ? ayudaVista : undefined}
             onClick={() => vista !== id && onVista(id)}
           >
             {texto}
@@ -91,25 +95,27 @@ export default function BarraSuperior({
             <span className="indicador-valor mono">{instante ? instanteEscenario(instante) : '—'}</span>
           </div>
         )}
-        <div className="indicador">
-          <label className="indicador-etiqueta" htmlFor="modalidad">
-            Modalidad
-          </label>
-          <select
-            id="modalidad"
-            value={modalidad}
-            disabled={modalidadBloqueada}
-            title={ayudaModalidad}
-            aria-describedby="modalidad-ayuda"
-            onChange={(e) => onModalidad(e.target.value as Modalidad)}
-          >
-            <option value="ASISTIDA">ASISTIDA</option>
-            <option value="MANUAL">MANUAL</option>
-          </select>
-          <span id="modalidad-ayuda" className="solo-lectores">
-            {ayudaModalidad}
-          </span>
-        </div>
+        {vista !== 'indicadores' && (
+          <div className="indicador">
+            <label className="indicador-etiqueta" htmlFor="modalidad">
+              Modalidad
+            </label>
+            <select
+              id="modalidad"
+              value={modalidad}
+              disabled={modalidadBloqueada}
+              title={ayudaModalidad}
+              aria-describedby="modalidad-ayuda"
+              onChange={(e) => onModalidad(e.target.value as Modalidad)}
+            >
+              <option value="ASISTIDA">ASISTIDA</option>
+              <option value="MANUAL">MANUAL</option>
+            </select>
+            <span id="modalidad-ayuda" className="solo-lectores">
+              {ayudaModalidad}
+            </span>
+          </div>
+        )}
         <button
           type="button"
           className="boton-modelos"
@@ -118,7 +124,7 @@ export default function BarraSuperior({
         >
           Modelos IA
         </button>
-        <Cronometro inicio={inicio} congelado={congelado} />
+        {vista !== 'indicadores' && <Cronometro inicio={inicio} congelado={congelado} />}
       </div>
     </header>
   )

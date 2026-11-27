@@ -557,6 +557,22 @@ describe('modalidad y navegación', () => {
     expect(modalidad().value).toBe('MANUAL')
   })
 
+  it('con una llamada abierta no se puede cambiar de vista (title que lo explica) y se libera al cerrarla', async () => {
+    simularApi()
+    render(<App />)
+    const u = userEvent.setup()
+    await iniciarTurno(u)
+    await u.click(await botonLlamada('T001'))
+    await screen.findByRole('button', { name: 'Cerrar llamada' })
+    for (const n of ['Caso por escenario', 'Indicadores']) {
+      const b = screen.getByRole('button', { name: n })
+      expect(b.hasAttribute('disabled'), n).toBe(true)
+      expect(b.title, n).toMatch(/llamada abierta/)
+    }
+    await u.click(screen.getByRole('button', { name: 'Cerrar llamada' }))
+    expect(screen.getByRole('button', { name: 'Indicadores' }).hasAttribute('disabled')).toBe(false)
+  })
+
   it('la vista de caso por escenario sigue disponible y se puede volver a ella', async () => {
     simularApi()
     render(<App />)

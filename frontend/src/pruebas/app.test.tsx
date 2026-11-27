@@ -165,11 +165,38 @@ describe('modalidad y cola', () => {
     expect(escenario().disabled).toBe(true)
     expect((await botonCola()).hasAttribute('disabled')).toBe(true)
     expect(screen.getByRole('button', { name: 'Caso nuevo' }).hasAttribute('disabled')).toBe(true)
+    // F8: la pestaña «Indicadores» también queda bloqueada con el envío en curso
+    expect(screen.getByRole('button', { name: 'Indicadores' }).hasAttribute('disabled')).toBe(true)
 
     liberar(okPost())
     await screen.findByText(/Decisión guardada · ID/)
     await waitFor(() => expect(escenario().disabled).toBe(false))
     expect((await botonCola()).hasAttribute('disabled')).toBe(false)
+    // con el caso todavía abierto la vista sigue bloqueada, y se libera al volver a la cola
+    expect(screen.getByRole('button', { name: 'Indicadores' }).hasAttribute('disabled')).toBe(true)
+    await usuario.click(screen.getByRole('button', { name: 'Caso nuevo' }))
+    expect(screen.getByRole('button', { name: 'Indicadores' }).hasAttribute('disabled')).toBe(false)
+  })
+
+  it('con un caso abierto no se puede cambiar de vista (con title que lo explica); sin él, sí', async () => {
+    simularApi([okPost()])
+    render(<App />)
+    const usuario = userEvent.setup()
+    const pestana = (n: string) => screen.getByRole('button', { name: n })
+    await botonCola()
+    expect(pestana('Indicadores').hasAttribute('disabled')).toBe(false)
+
+    await usuario.click(await botonCola())
+    await screen.findByText('Alternativas del motor')
+    for (const n of ['Indicadores', 'Simulación de turno']) {
+      expect(pestana(n).hasAttribute('disabled'), n).toBe(true)
+      expect(pestana(n).title, n).toMatch(/caso abierto/)
+    }
+    expect(pestana('Caso por escenario').getAttribute('aria-current')).toBe('page')
+
+    await usuario.click(screen.getByRole('button', { name: 'Caso nuevo' }))
+    expect(pestana('Indicadores').hasAttribute('disabled')).toBe(false)
+    expect(pestana('Indicadores').title).toBe('')
   })
 
   it('«Continuar» envía tras_decision en el GET y en el POST y mantiene la modalidad', async () => {

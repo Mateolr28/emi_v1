@@ -418,3 +418,89 @@ export interface EstadoModelos {
   aviso: string
   alcance: string
 }
+
+// ---------------------------------------------------------------- indicadores y gráficas (F8)
+
+export type Origen = 'CASO' | 'SIMULACION'
+
+/** Una decisión del registro (GET /api/decisiones). Un valor desconocido es null, nunca 0. */
+export interface Decision {
+  id_decision: string
+  id_sesion: string
+  fecha_hora_registro: string
+  origen: Origen
+  id_escenario: string
+  id_solicitud: string
+  orden: number
+  codigo_emi: string
+  objetivo_min: number | null
+  modalidad: Modalidad
+  segundos_decision: number | null
+  tipo_plan: string | null
+  r04_en_condiciones: boolean | null
+  moviles: string[]
+  roles: string[]
+  primera_llegada_min: number | null
+  llegada_ambulancia_min: number | null
+  cumple: boolean | null
+  margen_min: number | null
+  /** Total de la decisión completa (no se repite por móvil). */
+  km_total: number | null
+  costo_total: number | null
+  motivo?: string | null
+}
+
+export interface FilaBanco {
+  id_escenario: string
+  n_solicitudes: number
+  cumple_ref: number
+  cumple_motor: number
+  no_atendidas_ref: number
+  no_atendidas_motor: number
+  km_ref: number | null
+  km_motor: number | null
+  costo_ref: number | null
+  costo_motor: number | null
+  llegada_media_ref_min: number | null
+  llegada_media_motor_min: number | null
+}
+
+export interface ResumenBanco {
+  politica: string
+  rotulo_ref: string
+  escenarios: FilaBanco[]
+  total: FilaBanco
+  /** Bloque aparte del traslado (escala distinta: no entra en el total). */
+  traslado?: FilaBanco | null
+  aviso: string
+  rotulo_demo: string
+  rotulo_viaje: string
+}
+
+export interface Kpi {
+  id_kpi: string
+  nombre: string
+  definicion: string
+  unidad: string
+  meta_referencia: string
+  linea_base_ficticia: string
+  rotulo?: string
+}
+
+export interface LineaBaseClase {
+  clasificacion: string
+  descripcion: string
+  escala_manchester: string
+  servicios: number | null
+  tiempo_objetivo_min: number | null
+  tr_p90_min: number | null
+  pct_cumple_objetivo: number | null
+}
+
+export interface Indicadores {
+  rotulo: string
+  aviso: string
+  nota: string
+  kpis: Kpi[]
+  linea_base_por_clasificacion: LineaBaseClase[]
+}

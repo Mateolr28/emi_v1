@@ -53,3 +53,11 @@ export function ordenarCola(solicitudes: SolicitudCola[]): SolicitudCola[] {
       a.id_solicitud.localeCompare(b.id_solicitud),
   )
 }
+
+// ---------------------------------------------------------------- indicadores (F8)
+
+export const AVISO_BANCO =
+  'Contiene la comparación con las decisiones de referencia; consúltelo después de los ensayos.'
+export const ROTULO_LINEA_BASE =
+  'Línea base ficticia calculada sobre el histórico; no es resultado del ensayo'
+export const ROTULO_DEMO = 'Demo académica con datos ficticios'

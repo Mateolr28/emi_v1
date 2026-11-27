@@ -111,7 +111,59 @@ La barra superior tiene dos vistas: «Caso por escenario» y «Simulación de tu
   usan IA y cuáles la fórmula (con la evidencia de la validación interna) y una tabla compacta por código
   (modelo frente a fórmula). También dice: «El estimador puede cambiar qué regla aplica (R04, D02,
   cumplimiento) y el costo; nunca sus umbrales, la elegibilidad ni los roles.» Lee `GET /api/modelos`. Sin
-  gráficas (llegan en F8).
+  gráficas (están en «Indicadores», F8).
 - **Revisión honesta** (`RevisionVista`): la evaluación de la referencia dice, según `evaluacion.estimador_viaje`,
   «Evaluada con el motor: viaje por modelo IA X min (fórmula Y min)» con la insignia IA, o «…viaje con la
   fórmula X min»; y siempre «La hoja histórica se calculó con la fórmula valle × factor.»
+
+
+## Indicadores y gráficas (F8)
+
+Tercera pestaña «Indicadores» (reemplaza al tablero externo). Solo lectura de la API. Cambiar de vista (a «Indicadores»
+o desde ella) se bloquea con un envío en curso o sin confirmar, con un caso abierto o con una llamada abierta; cada
+pestaña bloqueada explica el motivo en su `title`. Lleva siempre «Demo académica con datos ficticios».
+
+- **Carga**: al abrir la vista y con el botón «Actualizar» (manual, con la hora de la última carga; «(con errores)» si
+  alguna fuente falló). Al recargar se conserva lo anterior a opacidad reducida. Fuentes: `GET /api/decisiones`,
+  `/api/banco/resumen?politica=referencia`, `/api/indicadores`, `/api/modelos`; cada una falla por separado y, si una
+  recarga falla, conserva sus datos anteriores con un aviso. Cada decisión se valida (campos mínimos) y las inválidas se
+  descartan con un aviso discreto. No se añadió ningún endpoint.
+- **Filtros** (una fila arriba): escenario, código EMI, modalidad y origen; afectan solo a las secciones 1 a 4. Sin
+  decisiones: «Aún no hay decisiones registradas…».
+- **Secciones** (un componente por sección en `src/componentes/Seccion*.tsx`, un solo `h2` cada una): 1 Ensayos
+  (cifras: total, mediana y 2 tiles por modalidad); 2 Primera llegada y cumplimiento por clase («n/den (pct)»; den =
+  decisiones medibles, es decir con `cumple` verdadero o falso: puntos, mediana y tabla usan solo esas; las PENDIENTE y
+  las no medibles, como el «punto posterior de ambulancia (orden 2)», van aparte; la llegada se dibuja como % del
+  objetivo de la clase y cada fila dice n, cumplen/medidas, mediana, mín y máx); 3 Planes R04 (primera llegada de la VMD
+  y ambulancia por separado, contra el objetivo, con `r04_en_condiciones`; si el plan se registró en dos pasos se
+  empareja por sesión y solicitud; se grafican los 40 más recientes y la tabla trae todos); 4 Km y costo de ida (se
+  suma `km_total`/`costo_total` de cada decisión una sola vez; nunca desde las participaciones por móvil); 5 Comparación
+  con la referencia (banco; plegada por defecto, con su aviso visible; no se dibuja hasta abrirla; Total separado con
+  un divisor y excluido de km y costo por su escala distinta; no atendidas y bloque de traslado); 6 Línea base ficticia
+  (archivo 07, bloque separado y rotulado; no afirma ahorro real; el P90 se compara con la meta del KPI, la marca
+  principal, y el objetivo de la clase, marca secundaria discontinua; metas leídas de `/api/indicadores` si el texto se
+  interpreta sin ambigüedad —`≤ 20`, `≥ 90 % en 01 y 02`— y, si no, constantes del archivo 07: KPI-01 ≤ 20 min,
+  KPI-02 ≤ 30 min, KPI-03 ≥ 90 %); 7 Modelos IA (MAE en minutos por código).
+- **Formato es-CO** (`src/formato.ts`): coma decimal, «25,7 %», miles con punto. Los textos libres de los KPI
+  (`meta_referencia`, `linea_base_ficticia`) pasan por `textoEsCO` (no toca rangos ni códigos como «01») y `valorKpi`
+  pega la unidad del KPI cuando el texto es un número; el texto original queda en el `title` de la celda.
+- **Gráficas** (`src/graficas/`): componentes HTML/CSS propios, sin librerías: `BarrasH` (barras simples o agrupadas),
+  `Puntos` (tira de puntos y pesas), `TablaDatos`, `Tarjeta` (título, lectura, denominadores, leyenda, tooltip, «Ver
+  tabla»). Un solo eje por gráfica (por construcción), barras de 14 px con extremo de 4 px, 2 px entre series, puntos
+  algo transparentes con un desplazamiento vertical determinista en las tiras. Tooltip con ratón y foco, acotado dentro
+  de la tarjeta (Escape lo cierra); el del punto no lo pisa el de la fila. Tabla derivada de los mismos datos. Accesible:
+  texto alternativo una sola vez (`hidden`, por `aria-describedby`), una sola parada de tabulador por gráfica (tabindex
+  itinerante: flechas arriba/abajo, Inicio y Fin entre filas).
+- **Paleta** (`src/paleta.ts`, solo modo claro, superficie #ffffff): el color sigue a la entidad (ASISTIDA azul,
+  MANUAL naranja, despachador aqua, motor violeta, primera llegada magenta, ambulancia verde, fórmula amarillo,
+  modelo IA magenta). Serie única (`unica(nombre)`): violeta, la ranura 7, porque un gris neutro no pasa el piso de croma
+  del validador y el azul es de ASISTIDA; solo comparte color con Motor, que aparece únicamente en la sección 5 con su
+  propia leyenda. La ranura 8 (rojo) no se usa por parecerse a un estado.
+- **Validación de la paleta** (`node validate_palette.js "<hex>" --mode light --surface "#ffffff"`):
+  - Las 8 ranuras en orden: lightness band PASS, chroma floor PASS, CVD adyacente PASS (peor `#eda100`↔`#1baf7a`
+    ΔE 9,1), normal-vision floor PASS (peor `#e87ba4`↔`#eda100` ΔE 19,6), contraste frente a #ffffff WARN para aqua
+    (2,82), amarillo (2,17) y magenta (2,69): se compensa con valores visibles y «Ver tabla».
+  - Parejas que se dibujan juntas: ASISTIDA/MANUAL PASS (ΔE 33,6); despachador/motor `#1baf7a`,`#6250d6` PASS (ΔE 32,8);
+    primera llegada/ambulancia `#e87ba4`,`#008300` PASS (ΔE 35,9); fórmula/modelo IA `#eda100`,`#e87ba4` PASS (ΔE 19,6;
+    CVD 16,3). Serie única `#6250d6`: banda, croma y contraste PASS.
+- **Agregaciones puras** en `src/indicadores.ts` (probadas en `src/pruebas/indicadores.test.ts`).

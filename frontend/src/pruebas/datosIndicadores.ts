@@ -1,0 +1,178 @@
+import type { Decision, EstadoModelos, FilaBanco, Indicadores, ModeloIA, ResumenBanco } from '../tipos'
+
+export const decision = (p: Partial<Decision> & { id_decision: string }): Decision => ({
+  id_sesion: 's1',
+  fecha_hora_registro: '2026-11-26T10:00:00.000-05:00',
+  origen: 'CASO',
+  id_escenario: 'ESC-04',
+  id_solicitud: 'ESC-04-S01',
+  orden: 1,
+  codigo_emi: '01',
+  objetivo_min: 15,
+  modalidad: 'ASISTIDA',
+  segundos_decision: 20,
+  tipo_plan: 'SIMPLE',
+  r04_en_condiciones: null,
+  moviles: ['MOV-001'],
+  roles: ['ATENCION_Y_TRASLADO'],
+  primera_llegada_min: 10,
+  llegada_ambulancia_min: null,
+  cumple: true,
+  margen_min: 5,
+  km_total: 3,
+  costo_total: 30000,
+  ...p,
+})
+
+/** Un R04 de 2 móviles (km_total y costo_total son de la decisión completa). */
+export const R04 = decision({
+  id_decision: 'd1',
+  tipo_plan: 'R04',
+  r04_en_condiciones: true,
+  moviles: ['MOV-016', 'MOV-013'],
+  roles: ['PRIMER_RESPONDIENTE_ESTABILIZACION', 'ATENCION_Y_TRASLADO'],
+  primera_llegada_min: 8,
+  llegada_ambulancia_min: 30,
+  segundos_decision: 20,
+  km_total: 5,
+  costo_total: 60000,
+})
+
+export const DECISIONES: Decision[] = [
+  R04,
+  // llega justo en el objetivo (15 = 15): el backend ya lo resolvió como cumple
+  decision({
+    id_decision: 'd2',
+    id_solicitud: 'ESC-04-S02',
+    modalidad: 'MANUAL',
+    segundos_decision: 40,
+    primera_llegada_min: 15,
+    km_total: 3,
+    costo_total: 30000,
+  }),
+  decision({
+    id_decision: 'd3',
+    origen: 'SIMULACION',
+    id_escenario: 'TURNO-ESC-02-1',
+    id_solicitud: 'abc-123:T001',
+    codigo_emi: '02',
+    objetivo_min: 20,
+    segundos_decision: 10,
+    primera_llegada_min: 25,
+    cumple: false,
+    margen_min: -5,
+    km_total: 4,
+    costo_total: 40000,
+  }),
+  decision({
+    id_decision: 'd4',
+    id_solicitud: 'ESC-04-S03',
+    codigo_emi: '02',
+    objetivo_min: 20,
+    tipo_plan: 'PENDIENTE',
+    segundos_decision: 6,
+    moviles: [],
+    roles: [],
+    primera_llegada_min: null,
+    cumple: null,
+    margen_min: null,
+    km_total: null,
+    costo_total: null,
+  }),
+  decision({
+    id_decision: 'd5',
+    id_solicitud: 'ESC-04-S04',
+    modalidad: 'MANUAL',
+    codigo_emi: '07',
+    objetivo_min: 45,
+    segundos_decision: 30,
+    primera_llegada_min: 30,
+    km_total: 2,
+    costo_total: 20000,
+  }),
+]
+
+const filaBanco = (id: string, n: number, cr: number, cm: number): FilaBanco => ({
+  id_escenario: id,
+  n_solicitudes: n,
+  cumple_ref: cr,
+  cumple_motor: cm,
+  no_atendidas_ref: 0,
+  no_atendidas_motor: 0,
+  km_ref: 20.5,
+  km_motor: 23.7,
+  costo_ref: 152795,
+  costo_motor: 157200,
+  llegada_media_ref_min: 16.4,
+  llegada_media_motor_min: 18,
+})
+
+export const BANCO: ResumenBanco = {
+  politica: 'referencia',
+  rotulo_ref: 'referencia del despachador sobre su propio estado',
+  escenarios: [filaBanco('ESC-01', 6, 6, 6), filaBanco('ESC-02', 10, 8, 8)],
+  total: { ...filaBanco('TOTAL', 16, 14, 14), no_atendidas_ref: 1, no_atendidas_motor: 2 },
+  traslado: { ...filaBanco('TRASLADO', 1, 1, 1), llegada_media_ref_min: 14, llegada_media_motor_min: 13.6 },
+  aviso: 'Contiene la comparación con las decisiones de referencia; consúltelo después de los ensayos.',
+  rotulo_demo: 'Demo académica con datos ficticios',
+  rotulo_viaje: 'Viaje: fórmula valle × factor (siempre; reproducible y comparable con la hoja)',
+}
+
+export const INDICADORES: Indicadores = {
+  rotulo: 'Línea base ficticia calculada sobre el histórico; no es resultado del ensayo',
+  aviso: 'Demo académica con datos ficticios',
+  nota: 'Valores de referencia ficticios.',
+  kpis: [
+    { id_kpi: 'KPI-01', nombre: 'Tiempo de respuesta 01 (P90)', definicion: 'd', unidad: 'min', meta_referencia: '≤ 20', linea_base_ficticia: '52.9' },
+    { id_kpi: 'KPI-02', nombre: 'Tiempo de respuesta 02 (P90)', definicion: 'd', unidad: 'min', meta_referencia: '≤ 30', linea_base_ficticia: '55.1' },
+    { id_kpi: 'KPI-03', nombre: 'Cumplimiento del tiempo objetivo', definicion: 'd', unidad: '%', meta_referencia: '≥ 90 % en 01 y 02', linea_base_ficticia: '01: 25.7% / 02: 49.2% / 07: 79.8% / 03: 93.8% / 06: 98.5%' },
+    { id_kpi: 'KPI-04', nombre: 'Espera para asignación', definicion: 'd', unidad: 'min', meta_referencia: '01/02: ≤ 2', linea_base_ficticia: '01: 0.0 / 02: 0.0 / 07: 6.2 / 03: 26.1 / 06: 40.6 (mediana)' },
+    { id_kpi: 'KPI-05', nombre: 'Utilización de la flota', definicion: 'd', unidad: '%', meta_referencia: '60–75 % sin superar 85 % en ninguna móvil', linea_base_ficticia: 'TAM: 34% (rango 24–44) / TAB: 42% (rango 32–53) / VMD: 40% (rango 34–48)' },
+    { id_kpi: 'KPI-06', nombre: 'Desbalance de carga', definicion: 'd', unidad: 'índice', meta_referencia: '≤ 0,15', linea_base_ficticia: 'TAM: 0.21 / TAB: 0.16 / VMD: 0.16' },
+    { id_kpi: 'KPI-08', nombre: 'Costo operativo por servicio', definicion: 'd', unidad: 'COP', meta_referencia: 'Reducir 10 %', linea_base_ficticia: '127300' },
+    { id_kpi: 'KPI-11', nombre: 'Tiempo de liberación tras traslado', definicion: 'd', unidad: 'min', meta_referencia: '≤ 30 (mediana)', linea_base_ficticia: '52.9' },
+  ],
+  linea_base_por_clasificacion: [
+    { clasificacion: '01', descripcion: 'EMERGENCIA', escala_manchester: 'ROJO', servicios: 635, tiempo_objetivo_min: 15, tr_p90_min: 52.9, pct_cumple_objetivo: 25.7 },
+    { clasificacion: '02', descripcion: 'URGENCIA', escala_manchester: 'NARANJA', servicios: 1501, tiempo_objetivo_min: 20, tr_p90_min: 55.1, pct_cumple_objetivo: 49.2 },
+    { clasificacion: '07', descripcion: 'PRIORIZADO', escala_manchester: 'AMARILLO', servicios: 2806, tiempo_objetivo_min: 45, tr_p90_min: 60.3, pct_cumple_objetivo: 79.8 },
+  ],
+}
+
+const modelo = (activo: boolean): ModeloIA => ({
+  nombre: activo ? 'viaje' : 'duracion',
+  activo,
+  motivo: activo ? null : 'no mejora la referencia en la validación temporal',
+  corte: '2026-04-23',
+  n_entrenamiento: 100,
+  n_validacion: 20,
+  mae_modelo: 2.3,
+  mae_referencia: 3.7,
+  mejora: 1.4,
+  mejora_pct: 37,
+  referencia: 'fórmula',
+  objetivo: 'x',
+  variables: [],
+  por_tipo_movil: {},
+  por_codigo: {
+    '01': { n: 122, mae_modelo: 2, mae_referencia: 7.6, mae_formula: 7.6, usa_ia: true },
+    '07': { n: 472, mae_modelo: 2.57, mae_referencia: 2.57, mae_formula: 2.57, usa_ia: false },
+  },
+  mae_mediana_linea_tiempo_actual: null,
+  entrenado_en: null,
+  semilla: 2026,
+  version_sklearn: '1',
+})
+
+export const MODELOS: EstadoModelos = {
+  modo_viaje: 'auto',
+  viaje_en_uso: 'modelo',
+  viaje_segmentos_ia: ['01', '02'],
+  viaje_segmentos_formula: ['07', '03', '06'],
+  duracion_en_uso: 'mediana',
+  viaje: modelo(true),
+  duracion: modelo(false),
+  rotulo: 'Entrenado con datos ficticios; métricas de validación temporal; no son resultados productivos',
+  aviso: 'Demo académica con datos ficticios',
+  alcance: 'x',
+}

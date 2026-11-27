@@ -3,6 +3,7 @@ import { obtenerCatalogo, obtenerEscenarios, obtenerSolicitudes } from './api'
 import BarraSuperior, { type Vista } from './componentes/BarraSuperior'
 import CasoVista, { type EstadoCasoParaBarra } from './componentes/CasoVista'
 import PanelModelos from './componentes/PanelModelos'
+import IndicadoresVista from './componentes/IndicadoresVista'
 import TurnoVista from './componentes/TurnoVista'
 import Cola, { type EstadoCarga } from './componentes/Cola'
 import { leerRegistro, solicitudesDecididas } from './almacen'
@@ -131,6 +132,14 @@ export default function App() {
           ? 'La modalidad se aplica a la llamada que abra desde la cola del turno.'
           : 'La modalidad se aplica a la solicitud que abra desde la cola.'
 
+  // Cambiar de vista descarta el caso o la llamada en curso: solo se permite sin envío, caso ni llamada abiertos.
+  const vistaBloqueada = barra.ocupado || apertura !== null || llamadaAbierta
+  const ayudaVista = barra.ocupado
+    ? 'Hay una decisión en curso o sin confirmar.'
+    : llamadaAbierta
+      ? 'Hay una llamada abierta: ciérrela o decídala para cambiar de vista.'
+      : 'Hay un caso abierto: vuelva a la cola (Caso nuevo) para cambiar de vista.'
+
   const cambiarVista = (v: Vista) => {
     cerrarCaso()
     setLlamadaAbierta(false)
@@ -142,7 +151,8 @@ export default function App() {
       <BarraSuperior
         vista={vista}
         onVista={cambiarVista}
-        vistaBloqueada={barra.ocupado}
+        vistaBloqueada={vistaBloqueada}
+        ayudaVista={ayudaVista}
         instante={barra.instante}
         modalidad={modalidad}
         modalidadBloqueada={modalidadBloqueada}
@@ -152,7 +162,9 @@ export default function App() {
         inicio={barra.inicio}
         congelado={barra.congelado}
       />
-      {vista === 'turno' ? (
+      {vista === 'indicadores' ? (
+        <IndicadoresVista />
+      ) : vista === 'turno' ? (
         <TurnoVista
           modalidad={modalidad}
           idSesion={idSesion}

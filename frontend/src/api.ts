@@ -8,6 +8,9 @@ import type {
   FotoTurno,
   RespuestaDecisionTurno,
   CuerpoDecision,
+  Decision,
+  Indicadores,
+  ResumenBanco,
   Escenario,
   Modalidad,
   RespuestaDecision,
@@ -237,3 +240,19 @@ export function guardarDecisionTurno(
     { tiempoMs: TIEMPO_POST_MS, validar: esRespuestaDecisionTurno },
   )
 }
+
+// ---------------------------------------------------------------- indicadores (F8)
+
+export const obtenerDecisiones = () => obtener<Decision[]>('/api/decisiones', esLista)
+
+export const obtenerBanco = () =>
+  obtener<ResumenBanco>(
+    '/api/banco/resumen?politica=referencia',
+    (d) => esObjeto(d) && Array.isArray(d.escenarios) && esObjeto(d.total),
+  )
+
+export const obtenerIndicadores = () =>
+  obtener<Indicadores>(
+    '/api/indicadores',
+    (d) => esObjeto(d) && Array.isArray(d.kpis) && Array.isArray(d.linea_base_por_clasificacion),
+  )
