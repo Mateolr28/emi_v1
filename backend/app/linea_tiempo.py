@@ -8,13 +8,14 @@ Supuesto rotulado: la duración operativa (llegada -> liberación) es la mediana
 Demo académica con datos ficticios.
 """
 import statistics
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
 from app.catalogo import RUTA_ENTRADA, _a_bool
 from app.escenarios import leer_csv
-from app.motor import EstadoMovil
+from app.motor import Descarte, EstadoMovil
 from app.reglas import EPS
 
 LIBRES = ("DISPONIBLE", "RETORNANDO")
@@ -259,3 +260,21 @@ class MovilSim:
                     self.tramos.append(Tramo(previo.fin, None, "DISPONIBLE", previo.zona))
             return True
         return False
+
+
+# ------------------------------------------------------------------- flota del motor
+
+def flota_para_motor(moviles: Iterable[MovilSim], m: float, tipo_de: Callable[[str], str]
+                     ) -> tuple[list[EstadoMovil], list[Descarte]]:
+    """Flota que se ofrece al motor en `m` y móviles reservadas (salida futura ya comprometida)
+    descartadas con su motivo. Compartida por el simulador de F3 y el turno de F6."""
+    flota: list[EstadoMovil] = []
+    extra: list[Descarte] = []
+    for mov in moviles:
+        reserva = mov.reserva_en(m)
+        if reserva:
+            extra.append(Descarte(mov.id_movil, tipo_de(mov.id_movil),
+                                  f"reservada para {reserva} (ya comprometida)"))
+        else:
+            flota.append(mov.estado_en(m))
+    return flota, extra

@@ -14,6 +14,7 @@ descubren y abren tras decidir el anterior (`siguiente_punto`, `tras_decision` e
 Demo académica con datos ficticios: el sistema recomienda, el despachador decide.
 """
 import math
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
@@ -41,15 +42,23 @@ ROLES = (reglas.ROL_ATENCION, reglas.ROL_ATENCION_Y_TRASLADO, reglas.ROL_PRIMER_
          reglas.ROL_APOYO_MEDICO, reglas.ROL_TRASLADO)
 
 
-class ErrorNoEncontrado(LookupError):
+class _ErrorConCodigo:
+    """Mensaje en español + `codigo` estable opcional (la API lo devuelve junto a `detail`)."""
+
+    def __init__(self, mensaje: str = "", codigo: str | None = None):
+        super().__init__(mensaje)
+        self.codigo = codigo
+
+
+class ErrorNoEncontrado(_ErrorConCodigo, LookupError):
     """La solicitud, el escenario o el punto de decisión no existen."""
 
 
-class ErrorValidacion(ValueError):
+class ErrorValidacion(_ErrorConCodigo, ValueError):
     """La elección no es válida (móvil descartada, rol inválido, plan imposible...)."""
 
 
-class ErrorEstado(Exception):
+class ErrorEstado(_ErrorConCodigo, Exception):
     """El caso no se puede abrir por el estado del escenario (p. ej. solicitud cancelada)."""
 
 
@@ -138,34 +147,12 @@ def _kwargs_motor(tipo: str, instante_ref: datetime | None) -> dict:
     return {}
 
 
-@lru_cache(maxsize=512)
-def abrir_caso(id_solicitud: str, orden: int = 1) -> Caso:
-    """Estado justo antes del punto de decisión (id_solicitud, orden). Determinista y cacheado."""
-    fila_sol = _solicitudes_por_id().get(id_solicitud)
-    if fila_sol is None:
-        raise ErrorNoEncontrado(f"No existe la solicitud {id_solicitud}.")
-    esc = fila_sol["id_escenario"]
-    sim = Simulador(esc, "referencia", _catalogo(), RUTA_ENTRADA, _duraciones())
-    try:
-        fila, m = sim.avanzar_hasta_punto(id_solicitud, orden)
-    except KeyError:
-        raise ErrorNoEncontrado(
-            f"La solicitud {id_solicitud} no tiene el punto de decisión {orden}.") from None
-    if id_solicitud in sim.cerradas:
-        raise ErrorEstado(f"La solicitud {id_solicitud} fue cancelada antes de este punto.")
-
-    sol = sim.solicitudes[id_solicitud]
-    instante = sim.inicio + timedelta(minutes=m)
-    codigo = reglas.codigo_vigente(sol, instante)
-    tipo = tipo_punto(fila["rol"], orden)
-    solo_traslado = tipo in (TRASLADO, PLAN_AMBULANCIA)
-    instante_ref = None
-    if tipo == TRASLADO:
-        nec = sim.necesidad_abierta(id_solicitud)
-        instante_ref = sim.inicio + timedelta(minutes=nec.minuto) if nec else None
-    traslado = solo_traslado or reglas.posible_traslado(sol.motivo_consulta, sol.discriminador)
-
-    flota_motor, extra = sim.flota_para_motor(m)
+def evaluar_elegibles(flota_motor: list[EstadoMovil], extra: list[Descarte], sol: reglas.Solicitud,
+                      codigo: str, traslado: bool, instante: datetime,
+                      instante_ref: datetime | None = None, solo_traslado: bool = False
+                      ) -> tuple[list[Asignacion], list[Descarte]]:
+    """Evalúa cada móvil ofrecida al motor con la fórmula del motor: (elegibles, descartes), ambos
+    por id_movil. `extra` son las descartes previas (móviles reservadas). Compartido con F6."""
     origen = instante_ref or sol.hora_solicitud
     base_min = (instante - origen).total_seconds() / 60
     desfase = (origen - sol.hora_solicitud).total_seconds() / 60
@@ -184,21 +171,75 @@ def abrir_caso(id_solicitud: str, orden: int = 1) -> Caso:
             elegibles.append(r)
     elegibles.sort(key=lambda a: a.id_movil)
     descartes.sort(key=lambda d: d.id_movil)
+    return elegibles, descartes
 
-    if tipo == APOYO_MEDICO:
-        rec = _recomendacion_apoyo(sim, id_solicitud, codigo, float(reglas.OBJETIVO_MIN[codigo]),
-                                   instante, traslado, elegibles, descartes, flota_motor,
-                                   "la solicitud")
-    else:
-        rec = sim.recomendar_en(id_solicitud, m, **_kwargs_motor(tipo, instante_ref))
-    if tipo == PLAN_AMBULANCIA:  # M4: mismo rol que se acepta y que registra la decisión
-        for alt in rec.alternativas:
-            alt.asignaciones = [replace(a, rol=reglas.ROL_ATENCION_Y_TRASLADO)
-                                for a in alt.asignaciones]
-    reservadas = {d.id_movil: d.motivo for d in extra}
-    return Caso(id_solicitud, esc, orden, tipo, m, instante, codigo, float(reglas.OBJETIVO_MIN[codigo]),
-                rec.posible_traslado, sol, sim.flota(m), flota_motor, reservadas, elegibles,
-                descartes, rec, solo_traslado, instante_ref, sim, dict(fila))
+
+@lru_cache(maxsize=512)
+def abrir_caso(id_solicitud: str, orden: int = 1) -> Caso:
+    """Estado justo antes del punto de decisión (id_solicitud, orden). Determinista y cacheado."""
+    fila_sol = _solicitudes_por_id().get(id_solicitud)
+    if fila_sol is None:
+        raise ErrorNoEncontrado(f"No existe la solicitud {id_solicitud}.", "SOLICITUD_NO_EXISTE")
+    esc = fila_sol["id_escenario"]
+    sim = Simulador(esc, "referencia", _catalogo(), RUTA_ENTRADA, _duraciones())
+    try:
+        fila, m = sim.avanzar_hasta_punto(id_solicitud, orden)
+    except KeyError:
+        raise ErrorNoEncontrado(
+            f"La solicitud {id_solicitud} no tiene el punto de decisión {orden}.",
+            "PUNTO_NO_EXISTE") from None
+    if id_solicitud in sim.cerradas:
+        raise ErrorEstado(f"La solicitud {id_solicitud} fue cancelada antes de este punto.",
+                          "SOLICITUD_CANCELADA")
+
+    sol = sim.solicitudes[id_solicitud]
+    instante = sim.inicio + timedelta(minutes=m)
+    codigo = reglas.codigo_vigente(sol, instante)
+    tipo = tipo_punto(fila["rol"], orden)
+    solo_traslado = tipo in (TRASLADO, PLAN_AMBULANCIA)
+    instante_ref = None
+    if tipo == TRASLADO:
+        nec = sim.necesidad_abierta(id_solicitud)
+        instante_ref = sim.inicio + timedelta(minutes=nec.minuto) if nec else None
+    traslado = solo_traslado or reglas.posible_traslado(sol.motivo_consulta, sol.discriminador)
+
+    flota_motor, extra = sim.flota_para_motor(m)
+
+    def recomendar(elegibles: list[Asignacion], descartes: list[Descarte]) -> Recomendacion:
+        if tipo == APOYO_MEDICO:
+            rec = _recomendacion_apoyo(sim, id_solicitud, codigo,
+                                       float(reglas.OBJETIVO_MIN[codigo]), instante, traslado,
+                                       elegibles, descartes, flota_motor, "la solicitud")
+        else:
+            rec = sim.recomendar_en(id_solicitud, m, **_kwargs_motor(tipo, instante_ref))
+        if tipo == PLAN_AMBULANCIA:  # M4: mismo rol que se acepta y que registra la decisión
+            for alt in rec.alternativas:
+                alt.asignaciones = [replace(a, rol=reglas.ROL_ATENCION_Y_TRASLADO)
+                                    for a in alt.asignaciones]
+        return rec
+
+    return armar_caso(sol, esc, orden, tipo, m, instante, codigo, traslado, sim.flota(m),
+                      flota_motor, extra, recomendar, solo_traslado, instante_ref, sim, dict(fila))
+
+
+def armar_caso(sol: reglas.Solicitud, id_escenario: str, orden: int, tipo_punto: str, minuto: float,
+               instante: datetime, codigo: str, traslado: bool, flota_total: list[EstadoMovil],
+               flota_motor: list[EstadoMovil], extra: list[Descarte],
+               recomendar: Callable[[list[Asignacion], list[Descarte]], Recomendacion],
+               solo_traslado: bool = False, instante_ref: datetime | None = None,
+               simulador: Simulador | None = None, fila_referencia: dict[str, str] | None = None
+               ) -> Caso:
+    """Caso común a F4 (`abrir_caso`) y F6 (turno): evalúa las elegibles con la fórmula del motor,
+    pide la recomendación (`recomendar(elegibles, descartes)`; quien la arma agrega las reservadas
+    `extra` a sus descartadas) y construye el `Caso`."""
+    elegibles, descartes = evaluar_elegibles(flota_motor, extra, sol, codigo, traslado, instante,
+                                             instante_ref, solo_traslado)
+    rec = recomendar(elegibles, descartes)
+    objetivo = float(reglas.OBJETIVO_MIN[codigo])
+    return Caso(sol.id_solicitud, id_escenario, orden, tipo_punto, minuto, instante, codigo,
+                objetivo, rec.posible_traslado, sol, flota_total, flota_motor,
+                {d.id_movil: d.motivo for d in extra}, elegibles, descartes, rec, solo_traslado,
+                instante_ref, simulador, fila_referencia or {})
 
 
 def _recomendacion_apoyo(sim: Simulador, id_solicitud: str, codigo: str, objetivo: float,
@@ -274,11 +315,11 @@ def roles_permitidos(caso: Caso, tipo_movil: str) -> list[str]:
     return []
 
 
-def a_dict(caso: Caso, modalidad: str) -> dict:
-    """Respuesta de la API. En MANUAL no hay ranking, explicaciones ni apoyo sugerido."""
+def a_dict(caso: Caso, modalidad: str, solicitud: dict | None = None) -> dict:
+    """Respuesta de la API. En MANUAL no hay ranking, explicaciones ni apoyo sugerido.
+    `solicitud` (F6) reemplaza el bloque de la solicitud, que por defecto sale del escenario."""
     sol, zs = caso.solicitud, zonas()
     z = zs.get(sol.id_zona, {})
-    inicio = _solicitudes_por_id()[caso.id_solicitud]
     flota = []
     for est in caso.flota_total:
         info = _catalogo().moviles.get(est.id_movil)
@@ -297,13 +338,14 @@ def a_dict(caso: Caso, modalidad: str) -> dict:
     out = {
         "modalidad": modalidad,
         "id_escenario": caso.id_escenario,
-        "solicitud": {"id_solicitud": sol.id_solicitud, "id_zona": sol.id_zona,
-                      "municipio": z.get("municipio"), "comuna": z.get("comuna"),
-                      "lat": z.get("lat"), "lon": z.get("lon"),
-                      "minuto_llegada": float(inicio["minuto_llegada"]),
-                      "hora_solicitud": sol.hora_solicitud.isoformat(),
-                      "codigo_inicial": sol.codigo_inicial, "motivo_consulta": sol.motivo_consulta,
-                      "discriminador": sol.discriminador},
+        "solicitud": solicitud if solicitud is not None else {
+            "id_solicitud": sol.id_solicitud, "id_zona": sol.id_zona,
+            "municipio": z.get("municipio"), "comuna": z.get("comuna"),
+            "lat": z.get("lat"), "lon": z.get("lon"),
+            "minuto_llegada": float(_solicitudes_por_id()[caso.id_solicitud]["minuto_llegada"]),
+            "hora_solicitud": sol.hora_solicitud.isoformat(),
+            "codigo_inicial": sol.codigo_inicial, "motivo_consulta": sol.motivo_consulta,
+            "discriminador": sol.discriminador},
         "orden": caso.orden, "tipo_punto": caso.tipo_punto,
         "minuto": caso.minuto, "instante": caso.instante.isoformat(),
         "codigo_vigente": caso.codigo, "objetivo_min": caso.objetivo_min,
@@ -438,12 +480,17 @@ def detalle_asignacion(a: Asignacion) -> dict:
 
 def construir_registro(caso: Caso, id_decision: str, id_sesion: str, modalidad: str,
                        segundos_decision: float, moviles: list[tuple[str, str]],
-                       motivo: str | None = None) -> dict:
+                       motivo: str | None = None, origen: str = "CASO",
+                       id_solicitud: str | None = None, evaluacion: "Evaluacion | None" = None
+                       ) -> dict:
     """Registro de decisión (valores tipados) con todas las métricas recalculadas en el servidor.
 
     `cumple` de un plan R04 se mide por la primera llegada (la VMD). En un punto
     PLAN_AMBULANCIA `cumple` y `margen_min` quedan vacíos (no es medible: lo medido es la
-    primera llegada del punto principal)."""
+    primera llegada del punto principal).
+
+    F6: `origen` («CASO» o «SIMULACION»), `id_solicitud` (identificador a registrar si difiere del
+    del caso) y `evaluacion` (ya calculada con `evaluar_eleccion`, para no repetirla)."""
     if not id_decision or not id_decision.strip():
         raise ErrorValidacion("Falta el identificador de la decisión.")
     if not id_sesion or not id_sesion.strip():
@@ -457,7 +504,8 @@ def construir_registro(caso: Caso, id_decision: str, id_sesion: str, modalidad: 
     base = {
         "id_decision": id_decision.strip(), "id_sesion": id_sesion.strip(),
         "fecha_hora_registro": datetime.now(ZONA_HORARIA).isoformat(timespec="milliseconds"),
-        "origen": "CASO", "id_escenario": caso.id_escenario, "id_solicitud": caso.id_solicitud,
+        "origen": origen, "id_escenario": caso.id_escenario,
+        "id_solicitud": id_solicitud or caso.id_solicitud,
         "orden": caso.orden, "minuto_decision": caso.minuto,
         "instante_decision": caso.instante.isoformat(), "codigo_emi": caso.codigo,
         "objetivo_min": caso.objetivo_min, "modalidad": modalidad,
@@ -471,7 +519,7 @@ def construir_registro(caso: Caso, id_decision: str, id_sesion: str, modalidad: 
                 "llegada_ambulancia_min": None, "cumple": None, "margen_min": None,
                 "km_total": None, "costo_total": None, "reglas": [], "advertencias": [],
                 "motivo": motivo, "version_esquema": VERSION_ESQUEMA, "revision_vista_en": None}
-    ev = evaluar_eleccion(caso, moviles)
+    ev = evaluacion or evaluar_eleccion(caso, moviles)
     if modalidad == "ASISTIDA" and not ev.fue_sugerida and not motivo:
         raise ErrorValidacion("Eligió una móvil que el sistema no sugirió: explique el motivo.")
     alt = ev.alternativa

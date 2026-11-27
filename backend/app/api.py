@@ -14,17 +14,18 @@ Ejecutar con UN solo worker (el candado entre procesos del registro es de últim
 Arranque (desde backend/): ..\\.venv\\Scripts\\python.exe -m uvicorn app.api:app --reload --port 8000
 """
 import logging
+import uuid
 from functools import lru_cache
 from typing import Literal
 
-from fastapi import APIRouter, FastAPI, HTTPException, Query
+from fastapi import APIRouter, FastAPI, HTTPException, Path, Query
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app import casos, registro
+from app import casos, registro, turno, turno_generador
 from app.banco import ejecutar_banco
 from app.catalogo import RUTA_ENTRADA
 from app.escenarios import leer_csv
@@ -46,8 +47,12 @@ router = APIRouter(prefix="/api")
 
 # ------------------------------------------------------------------------ errores
 
-def _error(estado: int, mensaje: str) -> JSONResponse:
-    return JSONResponse({"detail": mensaje}, status_code=estado)
+def _error(estado: int, mensaje: str, codigo: str | None = None) -> JSONResponse:
+    """`detail` en español para la persona y, si existe, `codigo` estable para el cliente."""
+    cuerpo = {"detail": mensaje}
+    if codigo:
+        cuerpo["codigo"] = codigo
+    return JSONResponse(cuerpo, status_code=estado)
 
 
 def _plural(n) -> str:
@@ -112,17 +117,22 @@ async def _http(_request, exc: StarletteHTTPException):
 
 @app.exception_handler(casos.ErrorNoEncontrado)
 async def _no_encontrado(_request, exc):
-    return _error(404, str(exc.args[0]))
+    return _error(404, str(exc.args[0]), exc.codigo)
 
 
 @app.exception_handler(casos.ErrorValidacion)
 async def _invalido(_request, exc):
-    return _error(422, str(exc))
+    return _error(422, str(exc), exc.codigo)
 
 
 @app.exception_handler(casos.ErrorEstado)
 async def _estado(_request, exc):
-    return _error(409, str(exc))
+    return _error(409, str(exc), exc.codigo)
+
+
+@app.exception_handler(turno.ErrorAplicacion)
+async def _aplicacion(_request, exc):
+    return _error(500, str(exc), "APLICACION_PENDIENTE")
 
 
 @app.exception_handler(registro.RegistroInvalido)
@@ -254,6 +264,26 @@ class DecisionIn(BaseModel):
     tras_decision: str | None = Field(None, pattern=PATRON_ID)  # obligatorio si orden > 1
 
 
+_ERRORES_REGISTRO = (registro.ErrorDuplicadoSesion, registro.ErrorConflicto,
+                     registro.ErrorCandado, registro.ErrorEscritura)
+
+
+def _error_registro(exc: Exception) -> JSONResponse:
+    """Respuesta de error de `registro.guardar` (compartida por /decisiones y los turnos)."""
+    if isinstance(exc, registro.ErrorDuplicadoSesion):
+        return _error(409, "Ya registró una decisión para este punto en esta sesión.",
+                      "DUPLICADO_SESION")
+    if isinstance(exc, registro.ErrorConflicto):
+        return _error(409, f"{exc} Use un identificador nuevo para una decisión distinta.",
+                      "CONFLICTO_ID")
+    if isinstance(exc, registro.ErrorCandado):
+        return JSONResponse({"detail": "El registro está ocupado; reintente con el mismo "
+                                       "identificador", "codigo": "REGISTRO_OCUPADO"},
+                            status_code=503, headers={"Retry-After": "1"})
+    return _error(503, "No se pudo guardar; reintente con el mismo identificador",
+                  "ERROR_ESCRITURA")
+
+
 @router.post("/decisiones")
 def crear_decision(d: DecisionIn):
     _exigir_tras_decision(d.id_solicitud, d.orden, d.tras_decision)
@@ -263,16 +293,8 @@ def crear_decision(d: DecisionIn):
                                    [(m.id_movil, m.rol) for m in d.moviles], d.motivo)
     try:
         guardado, creado = registro.guardar(reg)
-    except registro.ErrorDuplicadoSesion:
-        return _error(409, "Ya registró una decisión para este punto en esta sesión.")
-    except registro.ErrorConflicto as exc:
-        return _error(409, f"{exc} Use un identificador nuevo para una decisión distinta.")
-    except registro.ErrorCandado:
-        return JSONResponse({"detail": "El registro está ocupado; reintente con el mismo "
-                                       "identificador"}, status_code=503,
-                            headers={"Retry-After": "1"})
-    except registro.ErrorEscritura:
-        return _error(503, "No se pudo guardar; reintente con el mismo identificador")
+    except _ERRORES_REGISTRO as exc:
+        return _error_registro(exc)
     return JSONResponse({"id_decision": guardado["id_decision"], "creado": creado,
                          "registro": guardado,
                          "siguiente_punto": casos.siguiente_punto(d.id_solicitud, d.orden)},
@@ -303,6 +325,77 @@ def revision(id_solicitud: str, id_decision: str = Query(pattern=PATRON_ID),
         return _error(403, "La revisión solo está disponible después de guardar su decisión "
                            "para este caso en esta sesión.")
     return casos.revision(casos.abrir_caso(id_solicitud, orden), guardada)
+
+
+# ------------------------------------------------------------------------ turnos (F6)
+
+_turnos = turno.AlmacenTurnos()
+PatronLlamada = Path(pattern=PATRON_ID)
+
+
+class TurnoIn(BaseModel):
+    foto: Literal["ESC-02", "ESC-04"]
+    n_llamadas: int = Field(turno_generador.N_POR_DEFECTO, ge=1, le=400)
+    semilla: int | None = Field(None, ge=0, le=2**31 - 1)  # sin semilla: SEMILLA_POR_DEFECTO (2026)
+
+
+class AvanzarIn(BaseModel):
+    minutos: float = Field(strict=True, ge=1, le=turno.PASO_MAX_MIN, allow_inf_nan=False)
+    # Versión del turno que la persona leyó; si cambió, 409 TURNO_CAMBIO (evita doble avance).
+    desde_version: int = Field(strict=True, ge=0)
+
+
+class DecisionTurnoIn(BaseModel):
+    id_decision: str = Field(pattern=PATRON_ID)
+    id_sesion: str = Field(pattern=PATRON_ID)
+    id_llamada: str = Field(pattern=PATRON_ID, max_length=40)
+    modalidad: Modalidad
+    segundos_decision: float = Field(ge=0, le=86400, allow_inf_nan=False)
+    moviles: list[MovilElegida] = Field(default_factory=list, max_length=2)
+    motivo: str | None = Field(None, max_length=1000)
+    # `version` de la respuesta de la llamada; si el turno cambió, 409 TURNO_CAMBIO.
+    version_vista: int = Field(strict=True, ge=0)
+
+
+@router.post("/turnos")
+def crear_turno(d: TurnoIn):
+    semilla = turno_generador.SEMILLA_POR_DEFECTO if d.semilla is None else d.semilla
+    t = turno.Turno(d.foto, d.n_llamadas, semilla, id_turno="TUR-" + uuid.uuid4().hex[:10])
+    _turnos.agregar(t)
+    return JSONResponse({"id_turno": t.id_turno, "estado": t.estado()}, status_code=201)
+
+
+@router.get("/turnos/{id_turno}")
+def estado_turno(id_turno: str = Path(pattern=PATRON_ID)):
+    return _turnos.obtener(id_turno).estado()
+
+
+@router.post("/turnos/{id_turno}/avanzar")
+def avanzar_turno(d: AvanzarIn, id_turno: str = Path(pattern=PATRON_ID)):
+    t = _turnos.obtener(id_turno)
+    t.avanzar(d.minutos, d.desde_version)
+    return t.estado()
+
+
+@router.get("/turnos/{id_turno}/llamadas/{id_llamada}")
+def caso_turno(id_turno: str = Path(pattern=PATRON_ID), id_llamada: str = PatronLlamada,
+               modalidad: Modalidad = "ASISTIDA"):
+    return _turnos.obtener(id_turno).recomendar(id_llamada, modalidad)
+
+
+@router.post("/turnos/{id_turno}/decisiones")
+def decidir_turno(d: DecisionTurnoIn, id_turno: str = Path(pattern=PATRON_ID)):
+    t = _turnos.obtener(id_turno)
+    try:
+        guardado, creado = t.decidir(d.id_decision, d.id_sesion, d.id_llamada, d.modalidad,
+                                     d.segundos_decision,
+                                     [(m.id_movil, m.rol) for m in d.moviles], d.motivo,
+                                     d.version_vista)
+    except _ERRORES_REGISTRO as exc:
+        return _error_registro(exc)
+    return JSONResponse({"id_decision": guardado["id_decision"], "creado": creado,
+                         "registro": guardado, "estado": t.estado()},
+                        status_code=201 if creado else 200)
 
 
 # ------------------------------------------------------------------------- banco

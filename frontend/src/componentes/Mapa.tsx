@@ -1,80 +1,11 @@
-import { useEffect, useMemo } from 'react'
-import L from 'leaflet'
+import { useMemo } from 'react'
 import 'leaflet/dist/leaflet.css'
-import { MapContainer, Marker, TileLayer, Tooltip, useMap } from 'react-leaflet'
+import { MapContainer, Marker, TileLayer, Tooltip } from 'react-leaflet'
 import { etiquetaEstado } from '../etiquetas'
+import { CENTRO, iconoDeSolicitud, iconoMovil } from '../marcadores'
+import Encuadre from './Encuadre'
 import { colocarMoviles, type PuntoMovil } from '../colocacion'
-import type { Caso, MovilFlota } from '../tipos'
-
-const CENTRO: [number, number] = [6.2518, -75.5636] // Valle de Aburrá
-
-const OCUPADAS = ['EN_RUTA', 'EN_ATENCION', 'EN_TRASLADO']
-
-function claseEstado(m: MovilFlota): string {
-  if (m.estado === 'FUERA_SERVICIO') return 'fuera'
-  if (m.reservada) return 'reservada'
-  if (OCUPADAS.includes(m.estado)) return 'ocupada'
-  return 'libre'
-}
-
-// Íconos memoizados por (id, clase, resaltada). El contenido se crea con nodos del DOM y
-// textContent: nunca se construye HTML con datos de la API.
-const ICONOS = new Map<string, L.DivIcon>()
-
-function nodoTexto(texto: string): HTMLElement {
-  const span = document.createElement('span')
-  span.textContent = texto
-  return span
-}
-
-function iconoMovil(movil: MovilFlota, resaltada: boolean): L.DivIcon {
-  const clase = `marcador-movil tipo-${movil.tipo_movil} est-${claseEstado(movil)}${
-    resaltada ? ' resaltada' : ''
-  }`
-  const clave = `${movil.id_movil}|${clase}|${resaltada}`
-  let icono = ICONOS.get(clave)
-  if (!icono) {
-    icono = L.divIcon({
-      className: clase,
-      html: nodoTexto(movil.id_movil.replace(/^MOV-/, '')),
-      iconSize: [28, 28],
-      iconAnchor: [14, 14],
-    })
-    ICONOS.set(clave, icono)
-  }
-  return icono
-}
-
-let iconoSolicitud: L.DivIcon | null = null
-function iconoDeSolicitud(): L.DivIcon {
-  iconoSolicitud ??= L.divIcon({
-    className: 'marcador-solicitud',
-    html: nodoTexto('!'),
-    iconSize: [34, 34],
-    iconAnchor: [17, 17],
-  })
-  return iconoSolicitud
-}
-
-/** Centra el mapa en la solicitud y en las móviles de la alternativa elegida. */
-function Encuadre({
-  solicitud,
-  elegidas,
-}: {
-  solicitud: [number, number] | null
-  elegidas: [number, number][]
-}) {
-  const map = useMap()
-  const clave = JSON.stringify([solicitud, elegidas])
-  useEffect(() => {
-    const puntos = [...(solicitud ? [solicitud] : []), ...elegidas]
-    if (puntos.length === 0) return
-    if (puntos.length === 1) map.setView(puntos[0], 13)
-    else map.fitBounds(L.latLngBounds(puntos), { padding: [40, 40], maxZoom: 14 })
-    // `clave` resume solicitud y elegidas (los arreglos cambian de identidad en cada render)
-  }, [map, clave]) // oxlint-disable-line react-hooks/exhaustive-deps
-  return null
-}
+import type { Caso } from '../tipos'
 
 export function Leyenda() {
   return (

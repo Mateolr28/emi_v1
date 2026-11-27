@@ -1,6 +1,11 @@
 import type {
   Catalogo,
   Caso,
+  CasoTurno,
+  CuerpoDecisionTurno,
+  EstadoTurno,
+  FotoTurno,
+  RespuestaDecisionTurno,
   CuerpoDecision,
   Escenario,
   Modalidad,
@@ -21,9 +26,12 @@ export const TIEMPO_POST_MS = 20000
 export class ErrorApi extends Error {
   /** 0 = sin respuesta (red caída o tiempo agotado); en otro caso, el código HTTP. */
   estado: number
-  constructor(estado: number, mensaje: string) {
+  /** Código estable del servidor (p. ej. TURNO_CAMBIO), si lo envía; el texto (`message`) es para la persona. */
+  codigo: string | null
+  constructor(estado: number, mensaje: string, codigo: string | null = null) {
     super(mensaje)
     this.estado = estado
+    this.codigo = codigo
   }
 }
 
@@ -64,7 +72,8 @@ async function pedir<T>(
         : resp.status >= 500
           ? 'El servidor no pudo completar la operación.'
           : 'No se pudo completar la solicitud.'
-    throw new ErrorApi(resp.status, mensaje)
+    const codigo = esObjeto(datos) && typeof datos.codigo === 'string' ? datos.codigo : null
+    throw new ErrorApi(resp.status, mensaje, codigo)
   }
   if (!esJson || (validar && !validar(datos))) {
     throw new ErrorApi(resp.status, MENSAJE_RESPUESTA_INESPERADA)
@@ -143,4 +152,85 @@ export function obtenerRevision(
     id_sesion: idSesion,
   })
   return obtener<Revision>(`/api/casos/${encodeURIComponent(idSolicitud)}/revision?${q}`, esRevision)
+}
+
+// ---------------------------------------------------------------- simulación de turno (F6)
+
+const esEstadoTurno = (d: unknown): boolean =>
+  esObjeto(d) &&
+  typeof d.id_turno === 'string' &&
+  typeof d.version === 'number' &&
+  esObjeto(d.reloj) &&
+  typeof d.reloj.minuto === 'number' &&
+  Array.isArray(d.cola) &&
+  Array.isArray(d.flota) &&
+  esObjeto(d.metricas)
+
+const JSON_POST = { 'Content-Type': 'application/json' }
+
+export async function crearTurno(
+  foto: FotoTurno,
+  nLlamadas: number,
+  semilla: number,
+): Promise<{ id_turno: string; estado: EstadoTurno }> {
+  const { datos } = await pedir<{ id_turno: string; estado: EstadoTurno }>(
+    '/api/turnos',
+    {
+      method: 'POST',
+      headers: JSON_POST,
+      body: JSON.stringify({ foto, n_llamadas: nLlamadas, semilla }),
+    },
+    {
+      tiempoMs: TIEMPO_GET_MS,
+      validar: (d) => esObjeto(d) && typeof d.id_turno === 'string' && esEstadoTurno(d.estado),
+    },
+  )
+  return datos
+}
+
+export const obtenerTurno = (idTurno: string) =>
+  obtener<EstadoTurno>(`/api/turnos/${encodeURIComponent(idTurno)}`, esEstadoTurno)
+
+/** `desdeVersion`: la versión del turno que se leyó; si cambió, el servidor responde TURNO_CAMBIO. */
+export async function avanzarTurno(
+  idTurno: string,
+  minutos: number,
+  desdeVersion: number,
+): Promise<EstadoTurno> {
+  const { datos } = await pedir<EstadoTurno>(
+    `/api/turnos/${encodeURIComponent(idTurno)}/avanzar`,
+    {
+      method: 'POST',
+      headers: JSON_POST,
+      body: JSON.stringify({ minutos, desde_version: desdeVersion }),
+    },
+    { tiempoMs: TIEMPO_GET_MS, validar: esEstadoTurno },
+  )
+  return datos
+}
+
+export function obtenerCasoTurno(
+  idTurno: string,
+  idLlamada: string,
+  modalidad: Modalidad,
+): Promise<CasoTurno> {
+  const q = new URLSearchParams({ modalidad })
+  return obtener<CasoTurno>(
+    `/api/turnos/${encodeURIComponent(idTurno)}/llamadas/${encodeURIComponent(idLlamada)}?${q}`,
+    (d) => esCaso(d) && typeof (d as { version?: unknown }).version === 'number',
+  )
+}
+
+const esRespuestaDecisionTurno = (d: unknown) =>
+  esRespuestaDecision(d) && esObjeto(d) && esEstadoTurno(d.estado)
+
+export function guardarDecisionTurno(
+  idTurno: string,
+  cuerpo: CuerpoDecisionTurno,
+): Promise<{ estado: number; datos: RespuestaDecisionTurno }> {
+  return pedir<RespuestaDecisionTurno>(
+    `/api/turnos/${encodeURIComponent(idTurno)}/decisiones`,
+    { method: 'POST', headers: JSON_POST, body: JSON.stringify(cuerpo) },
+    { tiempoMs: TIEMPO_POST_MS, validar: esRespuestaDecisionTurno },
+  )
 }

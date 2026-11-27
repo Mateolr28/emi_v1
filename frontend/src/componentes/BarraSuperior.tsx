@@ -28,7 +28,13 @@ function Cronometro({ inicio, congelado }: PropsCrono) {
   )
 }
 
+export type Vista = 'caso' | 'turno'
+
 interface Props {
+  vista: Vista
+  onVista: (v: Vista) => void
+  /** No se puede cambiar de vista con un envío en curso o sin confirmar. */
+  vistaBloqueada: boolean
   instante: string | null
   modalidad: Modalidad
   modalidadBloqueada: boolean
@@ -40,6 +46,9 @@ interface Props {
 }
 
 export default function BarraSuperior({
+  vista,
+  onVista,
+  vistaBloqueada,
   instante,
   modalidad,
   modalidadBloqueada,
@@ -52,11 +61,33 @@ export default function BarraSuperior({
     <header className="barra">
       <h1 className="barra-titulo">Torre de despacho</h1>
       <span className="rotulo-demo">Demo académica con datos ficticios</span>
+      <nav className="barra-vistas" aria-label="Vistas">
+        {(
+          [
+            ['caso', 'Caso por escenario'],
+            ['turno', 'Simulación de turno'],
+          ] as const
+        ).map(([id, texto]) => (
+          <button
+            key={id}
+            type="button"
+            className={vista === id ? 'activa' : ''}
+            aria-current={vista === id ? 'page' : undefined}
+            disabled={vistaBloqueada && vista !== id}
+            title={vistaBloqueada && vista !== id ? 'Hay una decisión en curso o sin confirmar.' : undefined}
+            onClick={() => vista !== id && onVista(id)}
+          >
+            {texto}
+          </button>
+        ))}
+      </nav>
       <div className="barra-derecha">
-        <div className="indicador">
-          <span className="indicador-etiqueta">Reloj del escenario</span>
-          <span className="indicador-valor mono">{instante ? instanteEscenario(instante) : '—'}</span>
-        </div>
+        {vista === 'caso' && (
+          <div className="indicador">
+            <span className="indicador-etiqueta">Reloj del escenario</span>
+            <span className="indicador-valor mono">{instante ? instanteEscenario(instante) : '—'}</span>
+          </div>
+        )}
         <div className="indicador">
           <label className="indicador-etiqueta" htmlFor="modalidad">
             Modalidad

@@ -21,7 +21,7 @@ from app import reglas
 from app.catalogo import RUTA_ENTRADA, cargar_catalogo, Catalogo
 from app.escenarios import inicio_escenario, leer_csv, solicitud_de_escenario
 from app.linea_tiempo import (LIBERADA, OCUPADOS, YA_LIBRE, Duraciones, MovilSim,
-                              calcular_duraciones)
+                              calcular_duraciones, flota_para_motor)
 from app.metricas import (APOYO_MEDICO, PLAN_AMBULANCIA, POLITICAS, PRINCIPAL, REASIGNACION,
                           TRASLADO, Llegada, Punto, ResultadoBanco, ResultadoSolicitud,
                           ResultadoTraslado, tipo_punto, viaje_hoja_recalculado)
@@ -136,16 +136,7 @@ class Simulador:
 
     def _flota_para_motor(self, m: float) -> tuple[list[EstadoMovil], list[Descarte]]:
         """Las móviles reservadas (salida futura ya comprometida) no se ofrecen al motor."""
-        flota: list[EstadoMovil] = []
-        extra: list[Descarte] = []
-        for mov in self.moviles.values():
-            reserva = mov.reserva_en(m)
-            if reserva:
-                extra.append(Descarte(mov.id_movil, self._tipo(mov.id_movil),
-                                      f"reservada para {reserva} (ya comprometida)"))
-            else:
-                flota.append(mov.estado_en(m))
-        return flota, extra
+        return flota_para_motor(self.moviles.values(), m, self._tipo)
 
     def flota_para_motor(self, m: float) -> tuple[list[EstadoMovil], list[Descarte]]:
         """Versión pública de `_flota_para_motor` (flota ofrecida y reservadas descartadas)."""

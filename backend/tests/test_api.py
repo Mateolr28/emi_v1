@@ -389,6 +389,7 @@ def test_sesion_de_ensayo_una_decision_por_punto(cliente):
         "b", moviles=(("MOV-003", "ATENCION"),), sesion="S1", motivo="otra"))
     assert r.status_code == 409
     assert r.json()["detail"] == "Ya registró una decisión para este punto en esta sesión."
+    assert r.json()["codigo"] == "DUPLICADO_SESION"
     assert cliente.post("/api/decisiones", json=decision("c", sesion="S2")).status_code == 201
     cuerpo = decision("e")
     cuerpo.pop("id_sesion")
@@ -416,6 +417,7 @@ def test_solicitud_cancelada_responde_409(cliente, monkeypatch):
     try:
         r = cliente.get("/api/casos/ESC-01-S01")
         assert r.status_code == 409 and "cancelada" in r.json()["detail"]
+        assert r.json()["codigo"] == "SOLICITUD_CANCELADA"
         assert cliente.post("/api/decisiones", json=decision()).status_code == 409
     finally:
         monkeypatch.undo()

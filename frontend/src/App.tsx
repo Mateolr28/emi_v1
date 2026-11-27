@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { obtenerCatalogo, obtenerEscenarios, obtenerSolicitudes } from './api'
-import BarraSuperior from './componentes/BarraSuperior'
+import BarraSuperior, { type Vista } from './componentes/BarraSuperior'
 import CasoVista, { type EstadoCasoParaBarra } from './componentes/CasoVista'
+import TurnoVista from './componentes/TurnoVista'
 import Cola, { type EstadoCarga } from './componentes/Cola'
 import { leerRegistro, solicitudesDecididas } from './almacen'
 import { obtenerIdSesion } from './decision'
@@ -50,6 +51,8 @@ export default function App() {
   const [modalidad, setModalidad] = useState<Modalidad>('ASISTIDA')
   const [apertura, setApertura] = useState<Apertura | null>(null)
   const [barra, setBarra] = useState<EstadoCasoParaBarra>(ESTADO_BARRA_VACIO)
+  const [vista, setVista] = useState<Vista>('caso')
+  const [llamadaAbierta, setLlamadaAbierta] = useState(false)
 
   useEffect(() => {
     let vigente = true
@@ -115,16 +118,29 @@ export default function App() {
     : null
 
   // La modalidad solo cambia desde la cola, sin caso abierto (y nunca durante un envío).
-  const modalidadBloqueada = apertura !== null || barra.ocupado
+  const modalidadBloqueada = apertura !== null || llamadaAbierta || barra.ocupado
   const ayudaModalidad = barra.ocupado
     ? 'No se puede cambiar la modalidad mientras la decisión se guarda o está sin confirmar.'
-    : apertura !== null
-      ? 'La modalidad queda fija mientras hay un caso abierto: vuelva a la cola (Caso nuevo) para cambiarla.'
-      : 'La modalidad se aplica a la solicitud que abra desde la cola.'
+    : llamadaAbierta
+      ? 'La modalidad queda fija mientras hay una llamada abierta: ciérrela o decídala para cambiarla.'
+      : apertura !== null
+        ? 'La modalidad queda fija mientras hay un caso abierto: vuelva a la cola (Caso nuevo) para cambiarla.'
+        : vista === 'turno'
+          ? 'La modalidad se aplica a la llamada que abra desde la cola del turno.'
+          : 'La modalidad se aplica a la solicitud que abra desde la cola.'
+
+  const cambiarVista = (v: Vista) => {
+    cerrarCaso()
+    setLlamadaAbierta(false)
+    setVista(v)
+  }
 
   return (
     <div className="app">
       <BarraSuperior
+        vista={vista}
+        onVista={cambiarVista}
+        vistaBloqueada={barra.ocupado}
         instante={barra.instante}
         modalidad={modalidad}
         modalidadBloqueada={modalidadBloqueada}
@@ -133,60 +149,70 @@ export default function App() {
         inicio={barra.inicio}
         congelado={barra.congelado}
       />
-      <main className="torre">
-        <Cola
-          escenarios={escenarios}
-          idEscenario={idEscenario}
-          onEscenario={cambiarEscenario}
-          solicitudes={solicitudes}
-          abierta={apertura?.idSolicitud ?? null}
-          decididas={decididas}
-          ocupado={barra.ocupado}
-          onAbrir={abrirSolicitud}
-          onReintentar={reintentarTodo}
+      {vista === 'turno' ? (
+        <TurnoVista
+          modalidad={modalidad}
+          idSesion={idSesion}
+          zonas={zonas}
+          onEstado={onEstado}
+          onAbierta={setLlamadaAbierta}
         />
-        {catalogo.error ? (
-          <div className="centro-vacio" role="alert">
-            <p className="aviso-error">{catalogo.error}</p>
-            <p>Verifique que la API esté en marcha (puerto 8000) y reintente.</p>
-            <button type="button" className="boton-primario" onClick={reintentarTodo}>
-              Reintentar
-            </button>
-          </div>
-        ) : catalogo.cargando ? (
-          <div className="centro-vacio">
-            <p className="estado-carga">Cargando catálogo…</p>
-          </div>
-        ) : apertura && claveCaso ? (
-          <CasoVista
-            key={claveCaso}
-            idSolicitud={apertura.idSolicitud}
-            orden={apertura.orden}
-            trasDecision={apertura.trasDecision}
-            modalidad={modalidad}
-            idSesion={idSesion}
-            zonas={zonas}
-            onEstado={onEstado}
-            onGuardado={onGuardado}
-            onNuevo={cerrarCaso}
-            onContinuar={(orden, idDecision) =>
-              setApertura((a) =>
-                a ? { ...a, orden, trasDecision: idDecision, n: a.n + 1 } : a,
-              )
-            }
+      ) : (
+        <main className="torre">
+          <Cola
+            escenarios={escenarios}
+            idEscenario={idEscenario}
+            onEscenario={cambiarEscenario}
+            solicitudes={solicitudes}
+            abierta={apertura?.idSolicitud ?? null}
+            decididas={decididas}
+            ocupado={barra.ocupado}
+            onAbrir={abrirSolicitud}
+            onReintentar={reintentarTodo}
           />
-        ) : (
-          <div className="centro-vacio">
-            <h2>Seleccione una solicitud de la cola</h2>
-            <p>
-              Elija una solicitud para ver el mapa, la flota y {modalidad === 'ASISTIDA'
-                ? 'las alternativas recomendadas'
-                : 'las móviles elegibles'}
-              .
-            </p>
-          </div>
-        )}
-      </main>
+          {catalogo.error ? (
+            <div className="centro-vacio" role="alert">
+              <p className="aviso-error">{catalogo.error}</p>
+              <p>Verifique que la API esté en marcha (puerto 8000) y reintente.</p>
+              <button type="button" className="boton-primario" onClick={reintentarTodo}>
+                Reintentar
+              </button>
+            </div>
+          ) : catalogo.cargando ? (
+            <div className="centro-vacio">
+              <p className="estado-carga">Cargando catálogo…</p>
+            </div>
+          ) : apertura && claveCaso ? (
+            <CasoVista
+              key={claveCaso}
+              idSolicitud={apertura.idSolicitud}
+              orden={apertura.orden}
+              trasDecision={apertura.trasDecision}
+              modalidad={modalidad}
+              idSesion={idSesion}
+              zonas={zonas}
+              onEstado={onEstado}
+              onGuardado={onGuardado}
+              onNuevo={cerrarCaso}
+              onContinuar={(orden, idDecision) =>
+                setApertura((a) =>
+                  a ? { ...a, orden, trasDecision: idDecision, n: a.n + 1 } : a,
+                )
+              }
+            />
+          ) : (
+            <div className="centro-vacio">
+              <h2>Seleccione una solicitud de la cola</h2>
+              <p>
+                Elija una solicitud para ver el mapa, la flota y {modalidad === 'ASISTIDA'
+                  ? 'las alternativas recomendadas'
+                  : 'las móviles elegibles'}
+                .
+              </p>
+            </div>
+          )}
+        </main>
+      )}
     </div>
   )
 }

@@ -156,6 +156,10 @@ p {
   .torre {
     grid-template-columns: 320px minmax(0, 1fr) 460px;
   }
+  /* Simulación de turno: más ancho para el mapa y la tabla de flota. */
+  .torre.torre-turno {
+    grid-template-columns: 300px minmax(0, 1fr) 420px;
+  }
   .cola,
   .derecha {
     max-height: calc(100vh - 5.5rem);
@@ -307,7 +311,10 @@ button:disabled {
   border-radius: 6px;
   padding: 0.6rem;
   color: #064d27;
-  word-break: break-all;
+}
+/* Solo el identificador se parte en cualquier punto; el resto del texto no. */
+.id-decision {
+  overflow-wrap: anywhere;
 }
 
 /* ---------- Cola ---------- */
@@ -769,4 +776,297 @@ caption {
 .cola select:disabled {
   opacity: 0.6;
   cursor: not-allowed;
+}
+
+/* ---------- Navegación entre vistas ---------- */
+.barra-vistas {
+  display: flex;
+  gap: 0.25rem;
+}
+.barra-vistas button {
+  background: transparent;
+  color: var(--barra-texto);
+  border: 1px solid #3a4c68;
+  border-radius: 6px;
+  padding: 0.35rem 0.8rem;
+  font-weight: 600;
+}
+.barra-vistas button.activa {
+  background: #1d2d45;
+  border-color: #ffd24a;
+}
+.barra-vistas button:hover:not(:disabled):not(.activa) {
+  background: #1d2d45;
+}
+
+/* ---------- Simulación de turno (F6) ---------- */
+.formulario-turno {
+  flex: 1;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 1.5rem 0.75rem;
+}
+.tarjeta-turno {
+  background: var(--superficie);
+  border: 1px solid var(--borde);
+  border-radius: var(--radio);
+  box-shadow: var(--sombra);
+  padding: 1.25rem;
+  width: min(100%, 34rem);
+}
+.tarjeta-turno select,
+.tarjeta-turno input[type='number'] {
+  width: 100%;
+}
+input[type='number'] {
+  font: inherit;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--borde);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--texto);
+}
+
+.barra-turno {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.5rem 1.5rem;
+  background: var(--superficie);
+  border-bottom: 1px solid var(--borde);
+  padding: 0.5rem 0.75rem;
+}
+.barra-turno-reloj {
+  display: flex;
+  flex-direction: column;
+}
+.barra-turno-valor {
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+.barra-turno-controles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+}
+.barra-turno-controles button {
+  padding: 0.4rem 0.7rem;
+}
+.barra-turno-avisos {
+  flex: 1 1 18rem;
+  min-width: 14rem;
+}
+.barra-turno-avisos p {
+  margin: 0.15rem 0;
+}
+.rotulos-turno {
+  list-style: none;
+  margin: 0.2rem 0 0;
+  padding: 0;
+  font-size: 0.82rem;
+  color: var(--texto-suave);
+}
+.aviso-turno {
+  margin: 0.4rem 0.75rem 0;
+}
+
+.metricas-turno {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem 1.25rem;
+  align-items: start;
+  background: var(--superficie);
+  border-bottom: 1px solid var(--borde);
+  padding: 0.5rem 0.75rem;
+}
+/* En pantallas anchas: resumen y ocupación a la izquierda, tabla por código a la derecha. */
+@media (min-width: 1280px) {
+  .metricas-turno {
+    grid-template-columns: minmax(0, 1fr) minmax(34rem, 1.3fr);
+  }
+  .metricas-resumen,
+  .metricas-ocupacion {
+    grid-column: 1;
+  }
+  .metricas-tabla {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+}
+.metricas-resumen {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1rem;
+  margin: 0;
+}
+.metrica {
+  display: flex;
+  flex-direction: column;
+  max-width: 11rem;
+}
+.metrica dt {
+  font-size: 0.72rem;
+  color: var(--texto-suave);
+}
+.metrica dd {
+  margin: 0;
+  font-weight: 700;
+  font-size: 1.05rem;
+}
+.metrica.alerta dd {
+  color: var(--mal);
+}
+.metricas-ocupacion h3 {
+  font-size: 0.8rem;
+  margin: 0;
+}
+.metricas-ocupacion ul {
+  list-style: none;
+  margin: 0.2rem 0 0;
+  padding: 0;
+}
+.metricas-ocupacion li {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.metricas-ocupacion progress {
+  width: 6rem;
+  height: 0.7rem;
+}
+.metricas-tabla {
+  min-width: 0;
+}
+.metricas-codigos table {
+  width: max-content;
+  min-width: 100%;
+}
+.metricas-codigos th,
+.metricas-codigos td {
+  padding: 0.15rem 0.4rem;
+  white-space: nowrap;
+}
+.notas-metricas {
+  list-style: none;
+  margin: 0.3rem 0 0;
+  padding: 0;
+  font-size: 0.78rem;
+  color: var(--texto-suave);
+}
+
+/* Filtros compactos en una sola fila (con desplazamiento horizontal): el mapa queda visible
+   arriba sin desplazar la página. */
+.filtros-turno {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 0.4rem 0.75rem;
+  align-items: center;
+  overflow-x: auto;
+  background: var(--superficie);
+  border: 1px solid var(--borde);
+  border-radius: var(--radio);
+  padding: 0.3rem 0.6rem;
+}
+.filtros-turno fieldset {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.1rem;
+  border: 1px solid var(--borde);
+  border-radius: 6px;
+  margin: 0;
+  padding: 0.1rem 0.5rem 0.2rem;
+}
+.filtros-turno legend {
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 0 0.3rem;
+  white-space: nowrap;
+}
+.filtro {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin-right: 0.6rem;
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+.filtros-turno > p {
+  flex: none;
+  margin: 0;
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+.torre-turno .mapa {
+  height: clamp(360px, 52vh, 600px);
+}
+.titulo-tabla {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  background: #f4f6f9;
+  border-bottom: 1px solid var(--borde);
+}
+
+.marcas-cola {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+.marca-excede,
+.marca-r02,
+.marca-r06,
+.marca-pendiente {
+  font-size: 0.78rem;
+  font-weight: 700;
+  border-radius: 4px;
+  padding: 0.05rem 0.4rem;
+}
+.marca-excede {
+  background: var(--mal-fondo);
+  color: var(--mal);
+  border: 1px solid var(--mal);
+}
+.marca-r02 {
+  background: #fde4d3;
+  color: #8f3305;
+  border: 1px solid #c2410c;
+}
+.marca-r06 {
+  background: #e3ecfb;
+  color: #1c3f87;
+  border: 1px solid #3b62b8;
+}
+.marca-pendiente {
+  background: var(--aviso-fondo);
+  color: var(--aviso);
+}
+.item-cola-minuto.excede {
+  color: var(--mal);
+  font-weight: 700;
+}
+
+.marcador-llamada {
+  background: none;
+  border: none;
+}
+.marcador-llamada span,
+.marcador-llamada-mini {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 4px;
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 1px #14202e;
+  color: #fff;
+  font-weight: 800;
+  font-size: 0.75rem;
+}
+.marcador-llamada-mini {
+  width: 20px;
+  height: 20px;
+  font-size: 0.65rem;
 }

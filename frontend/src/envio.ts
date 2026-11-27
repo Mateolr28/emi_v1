@@ -17,18 +17,18 @@ import type { CuerpoDecision, RespuestaDecision } from './tipos'
  *                o quedó guardada con otro contenido): solo «Volver a la cola».
  *  guardado   -> 200/201 recibido.
  */
-export type EstadoEnvio =
+export type EstadoEnvio<R = RespuestaDecision> =
   | { tipo: 'inactivo' }
   | { tipo: 'enviando' }
   | { tipo: 'incierto'; mensaje: string }
   | { tipo: 'rechazado'; mensaje: string }
-  | { tipo: 'terminal'; mensaje: string }
-  | { tipo: 'guardado'; respuesta: RespuestaDecision }
+  | { tipo: 'terminal'; mensaje: string; codigo?: string }
+  | { tipo: 'guardado'; respuesta: R }
 
 export type ResultadoError =
   | { tipo: 'incierto'; mensaje: string }
   | { tipo: 'rechazado'; mensaje: string }
-  | { tipo: 'terminal'; mensaje: string }
+  | { tipo: 'terminal'; mensaje: string; codigo?: string }
 
 const SUFIJO_INCIERTO =
   ' No se sabe si la decisión quedó guardada: pulse «Reintentar» (se enviará exactamente la misma decisión).'
@@ -41,6 +41,9 @@ export const MENSAJE_GUARDADA_OTRO_CONTENIDO =
  * modo que este envío es un REINTENTO (un 409 «contenido distinto» significa entonces que un
  * intento anterior sí se guardó, con otro contenido).
  *
+ * La clasificación usa el `codigo` estable del servidor cuando existe y, como respaldo, el texto
+ * del mensaje (servidores sin códigos).
+ *
  * Se consideran inciertos todos los 5xx (también un 500 con `detail`: el servidor pudo guardar
  * y fallar después) y las respuestas 2xx ilegibles.
  */
@@ -50,10 +53,15 @@ export function clasificarError(err: ErrorApi, huboIncierto: boolean): Resultado
     return { tipo: 'incierto', mensaje: message + SUFIJO_INCIERTO }
   }
   if (estado === 409) {
-    if (/cancelad/i.test(message) || /ya registr[oó] una decisi[oó]n/i.test(message)) {
+    if (
+      err.codigo === 'DUPLICADO_SESION' ||
+      err.codigo === 'SOLICITUD_CANCELADA' ||
+      /cancelad/i.test(message) ||
+      /ya registr[oó] una decisi[oó]n/i.test(message)
+    ) {
       return { tipo: 'terminal', mensaje: message }
     }
-    if (/contenido distinto/i.test(message) && huboIncierto) {
+    if ((err.codigo === 'CONFLICTO_ID' || /contenido distinto/i.test(message)) && huboIncierto) {
       return { tipo: 'terminal', mensaje: MENSAJE_GUARDADA_OTRO_CONTENIDO }
     }
   }
@@ -69,10 +77,10 @@ function estadoInicial(previo: RegistroDecision | null): EstadoEnvio {
   }
 }
 
-export interface EnvioDecision {
-  estado: EstadoEnvio
+export interface EnvioDecision<C = CuerpoDecision, R = RespuestaDecision> {
+  estado: EstadoEnvio<R>
   /** Primer envío (o reenvío tras un rechazo definitivo). */
-  enviar: (cuerpo: CuerpoDecision) => void
+  enviar: (cuerpo: C) => void
   /** Reenvía exactamente el último cuerpo. */
   reintentar: () => void
   /** Operación en curso o de resultado desconocido (bloquea modalidad, escenario y cola). */
@@ -81,12 +89,40 @@ export interface EnvioDecision {
   editable: boolean
 }
 
-export function useEnvioDecision(
+/**
+ * Cómo se envía y se recuerda una decisión. Por defecto es la de los casos por escenario
+ * (`/api/decisiones` con copia en sessionStorage); el turno usa su propia URL y no guarda copia
+ * (el reintento tras un 5xx usa el cuerpo en memoria, idéntico).
+ */
+export interface ControladorEnvio<C, R> {
+  enviar: (cuerpo: C) => Promise<{ datos: R }>
+  /** Clasificación propia de un error; si devuelve null se usa `clasificarError`. */
+  clasificar?: (err: ErrorApi, huboIncierto: boolean) => ResultadoError | null
+  guardarCuerpo?: (cuerpo: C) => void
+  guardarRespuesta?: (cuerpo: C, respuesta: R) => void
+  olvidarCuerpo?: (cuerpo: C) => void
+}
+
+const CONTROLADOR_CASOS: ControladorEnvio<CuerpoDecision, RespuestaDecision> = {
+  enviar: guardarDecision,
+  guardarCuerpo,
+  guardarRespuesta,
+  olvidarCuerpo,
+}
+
+export function useEnvioDecision<C = CuerpoDecision, R = RespuestaDecision>(
   previo: RegistroDecision | null,
-  onGuardado?: () => void,
-): EnvioDecision {
-  const [estado, setEstado] = useState<EstadoEnvio>(() => estadoInicial(previo))
-  const cuerpoRef = useRef<CuerpoDecision | null>(previo?.cuerpo ?? null)
+  onGuardado?: (respuesta: R) => void,
+  controlador: ControladorEnvio<C, R> = CONTROLADOR_CASOS as unknown as ControladorEnvio<C, R>,
+): EnvioDecision<C, R> {
+  const [estado, setEstado] = useState<EstadoEnvio<R>>(
+    () => estadoInicial(previo) as EstadoEnvio<R>,
+  )
+  const cuerpoRef = useRef<C | null>((previo?.cuerpo as C | undefined) ?? null)
+  const ctrl = useRef(controlador)
+  useEffect(() => {
+    ctrl.current = controlador
+  })
   const enviandoRef = useRef(false)
   const huboIncierto = useRef(previo !== null && previo.respuesta === null)
   const alGuardar = useRef(onGuardado)
@@ -94,21 +130,23 @@ export function useEnvioDecision(
     alGuardar.current = onGuardado
   })
 
-  const post = useCallback(async (cuerpo: CuerpoDecision) => {
+  const post = useCallback(async (cuerpo: C) => {
     if (enviandoRef.current) return
     enviandoRef.current = true
     setEstado({ tipo: 'enviando' })
     try {
-      const { datos } = await guardarDecision(cuerpo)
-      guardarRespuesta(cuerpo, datos)
+      const { datos } = await ctrl.current.enviar(cuerpo)
+      ctrl.current.guardarRespuesta?.(cuerpo, datos)
       huboIncierto.current = false
       setEstado({ tipo: 'guardado', respuesta: datos })
-      alGuardar.current?.()
+      alGuardar.current?.(datos)
     } catch (e) {
       const err = e instanceof ErrorApi ? e : new ErrorApi(0, 'No se pudo guardar la decisión.')
-      const r = clasificarError(err, huboIncierto.current)
+      const r =
+        ctrl.current.clasificar?.(err, huboIncierto.current) ??
+        clasificarError(err, huboIncierto.current)
       if (r.tipo === 'incierto') huboIncierto.current = true
-      else olvidarCuerpo(cuerpo)
+      else ctrl.current.olvidarCuerpo?.(cuerpo)
       setEstado(r)
     } finally {
       enviandoRef.current = false
@@ -116,10 +154,10 @@ export function useEnvioDecision(
   }, [])
 
   const enviar = useCallback(
-    (cuerpo: CuerpoDecision) => {
+    (cuerpo: C) => {
       if (enviandoRef.current) return
       cuerpoRef.current = cuerpo
-      guardarCuerpo(cuerpo) // antes de enviar, para poder reintentar tras una recarga
+      ctrl.current.guardarCuerpo?.(cuerpo) // antes de enviar, para poder reintentar tras una recarga
       void post(cuerpo)
     },
     [post],

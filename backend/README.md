@@ -78,3 +78,28 @@ Abrir una solicitud posterior del escenario parte del estado con las decisiones 
 - `cumple` de un R04 se mide por la primera llegada (la VMD), igual que en el motor.
 - Punto `PLAN_AMBULANCIA` (segunda móvil de un R04): el rol mostrado y aceptado es `ATENCION_Y_TRASLADO`; `cumple` y `margen_min` quedan vacíos (no medible: lo medido es la primera llegada del punto principal).
 - Punto `APOYO_MEDICO`: la sugerencia es el apoyo D07 (VMD con rol `APOYO_MEDICO`) del plan del punto principal; elegirla cuenta como sugerida (posición 1) y no exige motivo.
+
+## Simulación de turno (F6)
+Turno sintético de 4 h en memoria (se pierde al reiniciar el servidor; máximo 20 turnos, se descarta el menos usado). Fotos: `ESC-02` (jueves 18:00) y `ESC-04` (sábado 21:00, cruza la medianoche). Las llamadas se muestrean del histórico ficticio por hora y tipo de día; 200 en 4 h es unas 4 veces el histórico de la franja (~53-55 por día): es un escenario de estrés configurable (`n_llamadas` 1..400). Las resueltas por teléfono no entran a la cola. Sin semilla se usa 2026. Duración operativa: mediana histórica (supuesto; el modelo IA llegará en F7, interfaz `EstimadorDuracion` en `turno.py`). El reloj va de 0 a 240; si al llegar a 240 quedan pendientes se permite una prórroga hasta 300.
+
+| Método y ruta | Descripción |
+|---|---|
+| `POST /api/turnos` `{foto, n_llamadas?, semilla?}` | 201 `{id_turno, estado}` |
+| `GET /api/turnos/{id}` | Estado: `version`, reloj, cola R01, flota, métricas, rótulos, `terminado` |
+| `POST /api/turnos/{id}/avanzar` `{minutos 1..60, desde_version}` | Estado. `minutos` estricto (número, no booleano ni texto); `desde_version` obligatorio |
+| `GET /api/turnos/{id}/llamadas/{id_llamada}?modalidad=` | Caso para decidir (solo si está en la cola y el turno no terminó); incluye `version` |
+| `POST /api/turnos/{id}/decisiones` | 201/200 `{id_decision, creado, registro, estado}`; el cuerpo lleva `id_llamada` y `version_vista` (obligatorio); 409/422/503 como `/api/decisiones` |
+
+Las decisiones se guardan en el mismo CSV con `origen=SIMULACION`, `id_escenario=TURNO-<foto>-<semilla>` e `id_solicitud=<id_turno>:<T001>` (esquema v2 sin columnas nuevas). Un reintento con el mismo `id_decision` no vuelve a aplicar la asignación.
+
+### Concurrencia optimista y códigos de error
+- `version` (entero) sube en cada avance y en cada decisión aplicada. `POST avanzar` lleva `desde_version` y `POST decisiones` lleva `version_vista` (la `version` de la llamada abierta); si no coincide: 409 `TURNO_CAMBIO` («El turno cambió desde que abrió la llamada; vuelva a abrirla.» en decisiones). Un reintento idéntico (mismo `id_decision` ya aplicado) responde 200 aunque la versión haya cambiado.
+- Turno terminado: recomendar y decidir responden 409 `TURNO_TERMINADO` («El turno terminó: no se admiten decisiones.»), salvo el reintento idéntico (200).
+- Los errores llevan `detail` (español) y, si aplica, `codigo` estable: `TURNO_NO_EXISTE` (404; también cuando el turno se descartó por el límite de 20 en memoria), `LLAMADA_NO_EN_COLA` (404), `LLAMADA_YA_DESPACHADA` (409), `TURNO_TERMINADO`, `TURNO_CAMBIO`, `CONFLICTO_ID` y `DUPLICADO_SESION` (409), `REGISTRO_OCUPADO` y `ERROR_ESCRITURA` (503), `APLICACION_PENDIENTE` (500). `/api/decisiones` añade `codigo` a los equivalentes (`SOLICITUD_NO_EXISTE`, `PUNTO_NO_EXISTE`, `SOLICITUD_CANCELADA`, `CONFLICTO_ID`, `DUPLICADO_SESION`...) sin cambiar su `detail`.
+- Coherencia CSV y turno: se calcula todo lo que puede fallar (validación, registro y línea de tiempo sobre copias de las móviles) antes de guardar; luego se guarda y se aplica. Si `guardar` devuelve `creado=false` y el turno no tiene la decisión en memoria (un intento anterior guardó y no llegó a aplicar), se aplica igual. Si aplicar falla tras guardar: error en el log, la llamada sigue en la cola con una `observacion` y la respuesta es 500 `APLICACION_PENDIENTE`; reintentar con el mismo `id_decision` la aplica.
+
+### Modelo del turno
+- El generador reparte las llamadas por hora en proporción a la tasa por día (servicios del pool / días distintos del pool), de modo que la hora 00 de ESC-04 (domingo) no queda sobreponderada.
+- Móviles `RETORNANDO` de la foto (solo MOV-015 en ESC-02) se modelan `DISPONIBLE` desde el minuto 0 en su zona actual.
+- R06 dentro del turno: la llamada desviada vuelve a la cola (`reasignada`, con `observacion`) y se reabre como punto `REASIGNACION` (su `orden` cuenta las decisiones guardadas). La móvil desviada parte desde su zona de origen (aproximación).
+- Métricas sin sesgo de supervivencia: el denominador de cumplimiento por código es despachadas medidas + pendientes que ya exceden el objetivo (`cumplen_objetivo`, `denominador_objetivo`, `pendientes_vencidas`, `pct_cumple`); R02 (01/02) usa despachadas + pendientes con espera > 2 min (`cumplen_r02`, `denominador_r02`), medido con el reloj simulado (paso de 1–15 min), no con los segundos de decisión; la espera se informa por separado (`espera_asignacion_media_min` de las despachadas, `espera_actual_media_min` de las pendientes). Km y costo: `km_comprometidos`/`costo_comprometido` suman cada decisión completa; `km_efectivos`/`costo_efectivo` descuentan el tramo no recorrido `(m − salida)/viaje` de la móvil desviada; `km_acumulados` y `costo_acumulado` son los efectivos.

@@ -201,3 +201,142 @@ export interface Revision {
     costo_referencia: number | null
   }
 }
+
+// ---------------------------------------------------------------- simulación de turno (F6)
+
+export type FotoTurno = 'ESC-02' | 'ESC-04'
+
+export interface RelojTurno {
+  minuto: number
+  instante: string
+  inicio: string
+  duracion_min: number
+  limite_min: number
+  prorroga: boolean
+}
+
+export interface LlamadaCola {
+  posicion: number
+  id_llamada: string
+  minuto_llegada: number
+  hora_solicitud: string
+  codigo: string
+  objetivo_min: number
+  espera_min: number
+  excede_objetivo: boolean
+  meta_r02_min: number | null
+  excede_meta_r02: boolean | null
+  id_zona: string
+  comuna: string | null
+  municipio: string | null
+  lat: number | null
+  lon: number | null
+  motivo_consulta: string
+  discriminador: string
+  intentos_previos: number
+  motivo_pendiente: string | null
+  /** Volvió a la cola por un desvío R06 (se reabre como REASIGNACION). */
+  reasignada: boolean
+  /** Nota del servidor (desvío R06, decisión guardada sin aplicar). */
+  observacion: string | null
+}
+
+export interface MovilTurno {
+  id_movil: string
+  tipo_movil: string
+  estado: string
+  id_zona_actual: string
+  lat: number | null
+  lon: number | null
+  min_para_liberarse: number | null
+  servicio_actual: { id_llamada: string; estado: string } | null
+  reservada_para: string | null
+}
+
+export interface MetricasCodigo {
+  llegadas: number
+  despachadas: number
+  pendientes: number
+  /** Despachadas con cumplimiento medible. */
+  medidas: number
+  /** Pendientes que ya exceden el objetivo (cuentan como incumplidas en el denominador). */
+  pendientes_vencidas: number
+  cumplen_objetivo: number
+  /** medidas + pendientes_vencidas */
+  denominador_objetivo: number
+  pct_cumple: number | null
+  /** Solo despachadas, hasta la asignación. */
+  espera_asignacion_media_min: number | null
+  /** Solo pendientes, hasta ahora. */
+  espera_actual_media_min: number | null
+  meta_r02_min?: number
+  cumplen_r02?: number
+  /** despachadas + pendientes con espera > meta R02 (solo 01 y 02). */
+  denominador_r02?: number
+}
+
+export interface MetricasTurno {
+  llamadas_llegadas: number
+  resueltas_telefono: number
+  rotulo_resueltas_telefono: string
+  rotulo_r02: string
+  despachadas: number
+  pendientes: number
+  pendientes_exceden_objetivo: number
+  decisiones_guardadas: number
+  /** Suma completa de cada decisión guardada. */
+  km_comprometidos: number
+  costo_comprometido: number
+  /** Descuenta el tramo no recorrido por una móvil desviada (R06). */
+  km_efectivos: number
+  costo_efectivo: number
+  /** Iguales a los efectivos. */
+  km_acumulados: number
+  costo_acumulado: number
+  por_codigo: Record<string, MetricasCodigo>
+  ocupacion: Record<string, { ocupadas: number; activas: number }>
+}
+
+export interface EstadoTurno {
+  id_turno: string
+  foto: FotoTurno
+  semilla: number
+  n_llamadas: number
+  id_escenario: string
+  aviso: string
+  /** Sube en cada avance y en cada decisión aplicada (concurrencia optimista). */
+  version: number
+  rotulos: string[]
+  reloj: RelojTurno
+  terminado: boolean
+  cola: LlamadaCola[]
+  flota: MovilTurno[]
+  metricas: MetricasTurno
+}
+
+export interface CuerpoDecisionTurno {
+  id_decision: string
+  id_sesion: string
+  id_llamada: string
+  modalidad: Modalidad
+  segundos_decision: number
+  moviles: MovilElegida[]
+  motivo: string | null
+  /** `version` de la llamada abierta; si el turno cambió, el servidor responde TURNO_CAMBIO. */
+  version_vista: number
+}
+
+export interface RespuestaDecisionTurno {
+  id_decision: string
+  creado: boolean
+  registro: Record<string, unknown>
+  estado: EstadoTurno
+}
+
+/** Caso de una llamada del turno: la misma forma que un caso por escenario, más datos del turno. */
+export interface CasoTurno extends Caso {
+  id_turno: string
+  version: number
+  espera_min: number
+  duracion_operativa: string
+}
