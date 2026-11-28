@@ -27,7 +27,8 @@ Reglas del turno
 - Km y costo: `km_comprometidos` suma cada decisión guardada completa; `km_efectivos` descuenta,
   de la móvil desviada (o con reserva eliminada), el tramo NO recorrido: `(m - salida) / viaje`
   acotado a [0, 1]. Los acumulados principales (`km_acumulados`, `costo_acumulado`) son los efectivos.
-- `segundos_decision` es solo una medición del registro: no mueve el reloj.
+- `segundos_decision` de una persona es solo una medición del registro: no mueve el reloj. El
+  despachador simulado sí lo gasta como tiempo simulado (ver más abajo).
 - Móviles RETORNANDO de la foto (solo MOV-015 en ESC-02, sin hora de llegada a base): se modelan
   DISPONIBLES desde el minuto 0 en su zona actual (el motor ya las trataba igual).
 
@@ -45,6 +46,35 @@ tras guardar, se registra el error en el log del servidor, la llamada sigue en l
 `observacion` y la API responde 500 (código `APLICACION_PENDIENTE`): reintentar con el mismo
 `id_decision` la aplica. Límite conocido: si entre el fallo y el reintento el turno cambia de
 versión, el reintento recibe TURNO_CAMBIO y esa fila del registro queda sin efecto en el turno.
+
+Despachador simulado (opcional, `despachador="automatico"`): un actor DENTRO de la simulación
+sintética (nunca decide sobre pacientes reales). Cuando está libre, en un instante `t` recorre la
+cola en orden R01 y reevalúa en silencio cada llamada (sin consumir tiempo ni registrar nada) hasta
+la primera que tenga alguna alternativa aplicable: esa es la que toma (nunca se salta una más grave
+que ya tiene alternativas por esperar un reintento). Pasa `segundos_por_decision` segundos
+simulados decidiendo y la asignación se aplica (y el motor la evalúa de nuevo) en
+`t + segundos/60`: la espera hasta la asignación y R02 incluyen ese tiempo propio de decisión. Elige
+la alternativa n.º 1 del motor (si no es aplicable, la n.º 2 y siguientes; incluye un plan R04).
+Una llamada sin alternativas aplicables queda pendiente con su motivo (solo en memoria y en el
+feed: las filas PENDIENTE del despachador simulado NO se guardan en el registro; las pendientes
+humanas sí). Si nada se puede decidir no consume tiempo: espera al siguiente evento (llegada de una
+llamada, fin de su ocupación, el instante en que una móvil queda libre o un reintento cada
+`REINTENTO_MIN` minutos, que solo sirve de despertar). Es determinista y no depende del tamaño de
+los avances. Se registra con origen SIMULACION, modalidad AUTOMATICA y sesión propia del turno
+(`AUTO-<id_turno>`; los identificadores que empiezan por `AUTO-` están reservados y la API los
+rechaza a las personas). Un conflicto de identificador en el registro no atasca el turno: se
+anota en el log y en la llamada y se usa el siguiente sufijo de intento.
+
+`llamadas_abiertas` de `avanzar` (máximo `MAX_ABIERTAS` = 5; la API rechaza más con 422): las
+llamadas que la persona tiene abiertas. El despachador simulado no las toma ni las deja a medias:
+si estaba decidiendo una que la persona abrió en ese lapso, la suelta (queda libre y sigue con otra).
+Con más de 5 abiertas el cliente debe cerrar alguna: el límite acota el costo de cada avance.
+
+Persistencia del avance automático: las filas se acumulan y se guardan en UN solo lote al final del
+avance (`registro.guardar_lote`, por anexado). Si el lote falla se restaura el estado previo al
+avance (el reloj no se mueve, la versión sí sube) y se puede reintentar: las mismas decisiones se
+vuelven a calcular con los mismos identificadores. Con `despachador="persona"` el comportamiento es
+el de siempre.
 
 Los turnos se pierden al reiniciar el servidor.
 """
@@ -75,6 +105,20 @@ ROTULO_DURACION = "mediana histórica (supuesto; el modelo IA no mejoró la refe
 ROTULO_R02 = ("R02 medido con el reloj simulado (paso de 1–15 min), no con los segundos de "
               "decisión")
 ROTULO_R06 = "la móvil desviada parte desde su zona de origen (aproximación)"
+ROTULO_DESPACHADOR = ("Despachador simulado: elige la recomendación n.º 1 del motor; no es una "
+                      "decisión humana")
+PERSONA, AUTOMATICO = "persona", "automatico"
+DESPACHADORES = (PERSONA, AUTOMATICO)
+SEGUNDOS_DECISION_MIN, SEGUNDOS_DECISION_MAX, SEGUNDOS_DECISION_DEFECTO = 10.0, 600.0, 60.0
+REINTENTO_MIN = 3.0               # minutos simulados entre reintentos de una llamada sin móviles
+MOTIVO_SIN_MOVILES = "Sin móviles elegibles en este momento (despachador simulado)"
+MOTIVO_NINGUNA = "Ninguna recomendación aplicable en este momento (despachador simulado)"
+MOTIVO_AUTOMATICO = "Decisión del despachador simulado (recomendación n.º 1)"
+PREFIJO_RESERVADO = "AUTO-"       # identificadores de decisión y sesión del despachador simulado
+MAX_INTENTOS_ID = 5               # sufijos probados ante un conflicto de identificador
+ADVERTENCIA_AUTOMATICA = "decisión del despachador simulado"
+MAX_FEED = 20
+MAX_ABIERTAS = 5
 _log = logging.getLogger(__name__)
 
 
@@ -157,8 +201,10 @@ class Turno:
     def __init__(self, foto: str, n_llamadas: int = turno_generador.N_POR_DEFECTO,
                  semilla: int = turno_generador.SEMILLA_POR_DEFECTO, id_turno: str = "TUR-LOCAL",
                  estimador: EstimadorDuracion | None = None,
-                 llamadas: list[Llamada] | None = None):
+                 llamadas: list[Llamada] | None = None, despachador: str = PERSONA,
+                 segundos_por_decision: float = SEGUNDOS_DECISION_DEFECTO):
         turno_generador.validar_foto(foto)
+        self._validar_despachador(despachador, segundos_por_decision)
         self.foto, self.semilla, self.id_turno = foto, semilla, id_turno
         self.estimador = estimador or estimador_por_defecto()
         self.inicio = inicio_escenario(foto)
@@ -189,7 +235,56 @@ class Turno:
         self._decisiones: dict[str, _Decision] = {}         # por id_decision (idempotencia)
         self._km_comprometido = self._costo_comprometido = 0.0
         self._km_efectivo = self._costo_efectivo = 0.0
+        self.despachador, self.segundos_por_decision = despachador, float(segundos_por_decision)
+        self.id_sesion_auto = f"AUTO-{id_turno}"
+        self._libre_despachador = 0.0                       # minuto en que queda libre
+        self._reintento_en: dict[str, float] = {}           # llamada -> minuto del próximo despertar
+        self._en_curso: tuple[str, float] | None = None     # (llamada que decide, minuto en que termina)
+        self._despertar: float | None = None                # próximo instante en que vale la pena mirar
+        self._excluidas_vistas: frozenset = frozenset()     # llamadas_abiertas del último avance
+        self._conflicto_auto: set[str] = set()              # sin identificador libre: la decide la persona
+        self._lote: list[dict] | None = None                # filas del avance automático por guardar
+        self._feed: list[dict] = []                         # decisiones aplicadas, en orden
         self._revelar()
+
+    @staticmethod
+    def _validar_despachador(despachador, segundos) -> None:
+        if despachador not in DESPACHADORES:
+            raise casos.ErrorValidacion(
+                f"Despachador inválido «{despachador}» (use persona o automatico).")
+        if (isinstance(segundos, bool) or not isinstance(segundos, (int, float))
+                or segundos != segundos
+                or not (SEGUNDOS_DECISION_MIN <= segundos <= SEGUNDOS_DECISION_MAX)):
+            raise casos.ErrorValidacion(
+                f"Los segundos por decisión deben estar entre {SEGUNDOS_DECISION_MIN:g} y "
+                f"{SEGUNDOS_DECISION_MAX:g}.")
+
+    @property
+    def automatico(self) -> bool:
+        return self.despachador == AUTOMATICO
+
+    def configurar_despachador(self, despachador: str, segundos_por_decision: float | None = None,
+                               desde_version: int | None = None) -> None:
+        """Cambia el modo en caliente. Si el modo no cambia no hace nada (ni sube la versión). Al
+        pasar a automático el despachador simulado queda libre en el reloj actual o cuando
+        terminaba su ocupación, lo que sea más tarde; la llamada que estaba decidiendo se suelta.
+        Con `desde_version` distinta lanza TURNO_CAMBIO; sobre un turno terminado, TURNO_TERMINADO."""
+        segundos = (self.segundos_por_decision if segundos_por_decision is None
+                    else segundos_por_decision)
+        self._validar_despachador(despachador, segundos)
+        with self._lock:
+            if self.terminado:
+                raise _error_estado("El turno terminó: no se puede cambiar el despachador.",
+                                    "TURNO_TERMINADO")
+            self._exigir_version(desde_version, "El turno cambió desde la última lectura; se "
+                                                "vuelve a leer el estado.")
+            if despachador == self.despachador:
+                return
+            self.despachador, self.segundos_por_decision = despachador, float(segundos)
+            self._en_curso = None
+            self._despertar = None
+            self._libre_despachador = max(self._libre_despachador, self.reloj)
+            self.version += 1
 
     # ------------------------------------------------------------------ reloj
     @property
@@ -223,9 +318,12 @@ class Turno:
         if version is not None and version != self.version:
             raise _error_estado(mensaje, "TURNO_CAMBIO")
 
-    def avanzar(self, minutos: float, desde_version: int | None = None) -> None:
+    def avanzar(self, minutos: float, desde_version: int | None = None,
+                llamadas_abiertas: tuple | list = ()) -> list[dict]:
         """Avanza el reloj 1..60 min (se recorta al tope: 240, o 300 con pendientes). Con
-        `desde_version` distinta de la actual lanza TURNO_CAMBIO (evita un doble avance)."""
+        `desde_version` distinta de la actual lanza TURNO_CAMBIO (evita un doble avance).
+        `llamadas_abiertas`: las que la persona tiene abiertas; el despachador simulado no las
+        toca. Devuelve las decisiones aplicadas durante el avance (vacío si decide la persona)."""
         if (isinstance(minutos, bool) or not isinstance(minutos, (int, float))
                 or not (1 <= minutos <= PASO_MAX_MIN)):
             raise casos.ErrorValidacion(f"Los minutos a avanzar deben estar entre 1 y {PASO_MAX_MIN}.")
@@ -237,9 +335,201 @@ class Turno:
             if nuevo <= self.reloj + EPS:
                 raise _error_estado("El turno ya terminó: no se puede avanzar más.",
                                     "TURNO_TERMINADO")
-            self.reloj = nuevo
-            self.version += 1
-            self._revelar()   # las móviles se liberan solas: su línea de tiempo es función del reloj
+            antes = len(self._feed)
+            if self.automatico:
+                foto = self._instantanea()
+                self._lote = []
+                try:
+                    self._avanzar_automatico(nuevo, frozenset(llamadas_abiertas))
+                    self._revelar()
+                    self._guardar_lote()
+                except BaseException:   # nada quedó a medias: se vuelve al estado previo al avance
+                    self._restaurar(foto)
+                    raise
+                finally:
+                    self._lote = None
+                    self.version += 1
+            else:
+                try:
+                    self.reloj = nuevo
+                    self._revelar()   # las móviles se liberan solas: su línea de tiempo es función del reloj
+                finally:
+                    self.version += 1
+            return [dict(d) for d in self._feed[antes:]]
+
+    # ------------------------------------------------------- despachador simulado
+    _ATRIBUTOS_SIMPLES = (
+        "reloj", "version", "_pos", "_km_comprometido", "_costo_comprometido", "_km_efectivo",
+        "_costo_efectivo", "_libre_despachador", "_en_curso", "_despertar", "_excluidas_vistas")
+    _ATRIBUTOS_COLECCION = (
+        "_llegadas", "_solicitudes", "_cola", "_telefono", "_intentos", "_motivo_pendiente",
+        "_reasignadas", "_observaciones", "_decisiones", "_reintento_en", "_feed",
+        "_conflicto_auto")
+
+    def _instantanea(self) -> dict:
+        """Copia de lo que cambia durante un avance automático (para volver atrás si el lote del
+        registro no se puede guardar). Las líneas de tiempo se reemplazan por copias al aplicar y
+        los registros guardados no se mutan: basta copiar los contenedores."""
+        foto = {a: getattr(self, a) for a in self._ATRIBUTOS_SIMPLES}
+        foto.update({a: copy.copy(getattr(self, a)) for a in self._ATRIBUTOS_COLECCION})
+        foto["_moviles"] = copy.deepcopy(self._moviles)
+        foto["_despachos"] = copy.deepcopy(self._despachos)
+        return foto
+
+    def _restaurar(self, foto: dict) -> None:
+        for a, v in foto.items():
+            setattr(self, a, v)
+
+    def _guardar_lote(self) -> None:
+        lote, self._lote = self._lote or [], None
+        if lote:
+            registro.guardar_lote(lote)
+
+    def _avanzar_automatico(self, objetivo: float, excluidas: frozenset) -> None:
+        """Avanza por eventos hasta `objetivo`: llegadas, fin de la ocupación del despachador,
+        despertares (reintentos, móviles que quedan libres). Actúa solo en instantes < objetivo
+        (así el resultado no depende de cómo se parta el avance); el reloj termina en `objetivo`
+        salvo que el turno acabe antes."""
+        if excluidas != self._excluidas_vistas:
+            self._excluidas_vistas = excluidas
+            self._despertar = None
+        t = self.reloj
+        while t < objetivo - EPS:
+            self.reloj = t
+            self._revelar()
+            if self.terminado:
+                return
+            self._paso_despachador(t, excluidas)
+            t = min(self._proximo_evento(t), objetivo)
+        self.reloj = objetivo
+
+    def _proximo_evento(self, t: float) -> float:
+        eventos = []
+        if self._pos < len(self._llamadas):
+            eventos.append(self._llamadas[self._pos].minuto)
+        if self._en_curso is not None:
+            eventos.append(self._en_curso[1])
+        else:
+            eventos.append(self._libre_despachador)
+            if self._despertar is not None:
+                eventos.append(self._despertar)
+        return min((e for e in eventos if e > t + EPS), default=float("inf"))
+
+    def _paso_despachador(self, t: float, excluidas: frozenset) -> None:
+        if self._en_curso is not None and t >= self._en_curso[1] - EPS:
+            self._cerrar_decision(t, excluidas)
+        if (self._en_curso is None and t >= self._libre_despachador - EPS
+                and (self._despertar is None or t >= self._despertar - EPS)):
+            sid = self._elegir_llamada(t, excluidas)
+            if sid is not None:
+                fin = t + self.segundos_por_decision / 60
+                self._en_curso, self._libre_despachador, self._despertar = (sid, fin), fin, None
+            else:
+                self._despertar = self._calcular_despertar(t, excluidas)
+
+    def _calcular_despertar(self, t: float, excluidas: frozenset) -> float | None:
+        """Próximo instante en que algo pudo cambiar para una llamada que hoy no se puede decidir:
+        llegada de otra llamada, un reintento o el momento en que una móvil queda libre."""
+        eventos = []
+        if self._pos < len(self._llamadas):
+            eventos.append(self._llamadas[self._pos].minuto)
+        pendientes = [i for i in self._cola if i not in excluidas and i not in self._conflicto_auto]
+        if pendientes:
+            eventos += [r for i, r in self._reintento_en.items() if i in pendientes]
+            eventos += [tr.inicio for mov in self._moviles.values() for tr in mov.tramos
+                        if tr.estado == "DISPONIBLE"]
+        return min((e for e in eventos if e > t + EPS), default=None)
+
+    def _alternativa_aplicable(self, caso: casos.Caso
+                               ) -> tuple[list | None, casos.Evaluacion | None, str]:
+        """La primera alternativa del motor que pasa la evaluación (la n.º 1 si es aplicable):
+        (móviles elegidas, evaluación, motivo). Sin ninguna: (None, None, motivo de pendiente)."""
+        alternativas = caso.recomendacion.alternativas
+        if not alternativas:
+            return None, None, MOTIVO_SIN_MOVILES
+        for n, alt in enumerate(alternativas, start=1):
+            elegidas = [(a.id_movil, a.rol) for a in alt.asignaciones]
+            try:
+                ev = casos.evaluar_eleccion(caso, elegidas)
+            except casos.ErrorValidacion:   # no es aplicable ahora: se prueba la siguiente
+                continue
+            ev.advertencias.append(ADVERTENCIA_AUTOMATICA)
+            motivo = (MOTIVO_AUTOMATICO if n == 1 else
+                      f"Decisión del despachador simulado (recomendación n.º {n})")
+            return elegidas, ev, motivo
+        return None, None, MOTIVO_NINGUNA
+
+    def _elegir_llamada(self, t: float, excluidas: frozenset) -> str | None:
+        """El despachador, libre en `t`, recorre la cola R01 y reevalúa en silencio cada llamada
+        por delante: devuelve la primera con alguna alternativa aplicable (None si ninguna). Las
+        que no la tienen quedan pendientes (una sola vez, en memoria) y se vuelven a mirar en el
+        siguiente evento; nada se registra ni consume tiempo."""
+        for sol in self._cola_ordenada():
+            sid = sol.id_solicitud
+            if sid in excluidas or sid in self._conflicto_auto:
+                continue
+            elegidas, _ev, motivo = self._alternativa_aplicable(self._caso(sid))
+            if elegidas:
+                self._reintento_en.pop(sid, None)
+                return sid
+            self._marcar_pendiente_auto(sid, motivo)
+            if self._reintento_en.get(sid, -1.0) <= t + EPS:
+                self._reintento_en[sid] = t + REINTENTO_MIN
+        return None
+
+    def _marcar_pendiente_auto(self, sid: str, motivo: str) -> None:
+        """Pendiente del despachador simulado: solo en memoria (no se guarda en el registro)."""
+        if sid in self._motivo_pendiente:
+            return
+        self._motivo_pendiente[sid] = motivo
+        ll = self._llegadas[sid]
+        self._feed.append({
+            "id_decision": f"{PREFIJO_RESERVADO}{self.id_turno}-{sid}-PENDIENTE-{self.reloj:.3f}",
+            "minuto": self.reloj, "id_llamada": sid,
+            "codigo": reglas.codigo_vigente(self._solicitudes[sid], self.instante),
+            "moviles": [], "pendiente": True, "tipo_plan": "PENDIENTE", "llegada_min": None,
+            "llegada_ambulancia_min": None, "espera_min": max(self.reloj - ll.minuto, 0.0),
+            "cumple": None, "automatica": True, "modalidad": casos.MODALIDAD_AUTOMATICA,
+            "motivo": motivo})
+
+    def _cerrar_decision(self, t: float, excluidas: frozenset) -> None:
+        """Termina el tiempo de decisión: el motor evalúa en `t` y se aplica la elección."""
+        sid, _fin = self._en_curso
+        self._en_curso = None
+        self._despertar = None
+        if sid not in self._cola or sid in excluidas:   # la decidió la persona o la tiene abierta
+            return
+        caso = self._caso(sid)
+        elegidas, ev, motivo = self._alternativa_aplicable(caso)
+        if not elegidas:   # en estos segundos cambió la flota: queda pendiente
+            self._marcar_pendiente_auto(sid, motivo)
+            self._reintento_en[sid] = t + REINTENTO_MIN
+            return
+        self._decidir_automatica(sid, caso, elegidas, ev, motivo)
+        self._reintento_en.pop(sid, None)
+
+    def _decidir_automatica(self, sid: str, caso: casos.Caso, elegidas: list,
+                            ev: casos.Evaluacion, motivo: str) -> None:
+        """Registra y aplica la decisión. Ante un conflicto de identificador en el registro (otro
+        contenido con el mismo id) no propaga el error: lo deja en el log y en la llamada y
+        prueba el siguiente sufijo de intento; agotados, la llamada queda para la persona."""
+        base = self._intentos.get(sid, 0) + 1
+        for k in range(MAX_INTENTOS_ID + 1):
+            id_decision = f"{PREFIJO_RESERVADO}{self.id_turno}-{sid}-{base + k}"
+            try:
+                self._decidir(id_decision, self.id_sesion_auto, sid, casos.MODALIDAD_AUTOMATICA,
+                              self.segundos_por_decision, elegidas, motivo, None, caso=caso,
+                              evaluacion=ev)
+                return
+            except registro.ErrorConflicto as exc:
+                _log.warning("Conflicto de identificador %s en el turno %s: %s", id_decision,
+                             self.id_turno, exc)
+                self._observaciones[sid] = (
+                    f"Conflicto de identificador en el registro ({id_decision}); el despachador "
+                    "simulado probó otro.")
+        self._conflicto_auto.add(sid)
+        self._observaciones[sid] = ("El despachador simulado no pudo registrar su decisión "
+                                    "(conflicto de identificadores): decida usted esta llamada.")
 
     # ------------------------------------------------------------------ flota
     def _tipo(self, id_movil: str) -> str:
@@ -368,44 +658,80 @@ class Turno:
         Devuelve (registro guardado, creado). Lanza las excepciones de `casos` (validación, estado
         con `codigo`, no encontrado), de `registro` (conflicto, escritura, candado) y
         `ErrorAplicacion` si se guardó pero no se pudo aplicar (ver docstring del módulo)."""
+        if modalidad not in casos.MODALIDADES:
+            raise casos.ErrorValidacion(f"Modalidad inválida «{modalidad}» (use MANUAL o ASISTIDA).")
+        if any((x or "").upper().startswith(PREFIJO_RESERVADO) for x in (id_decision, id_sesion)):
+            raise casos.ErrorValidacion(
+                f"Los identificadores que empiezan por «{PREFIJO_RESERVADO}» están reservados al "
+                "despachador simulado.")
         with self._lock:
-            clave_id = (id_decision or "").strip()
-            clave = _clave(id_llamada, modalidad, [f"{i}:{r}" for i, r in moviles], motivo,
-                           segundos_decision, id_sesion)
-            previa = self._decisiones.get(clave_id)
-            if previa is not None:   # reintento: no se vuelve a aplicar nada (aunque cambie la versión)
-                if previa.clave != clave:
-                    raise registro.ErrorConflicto(
-                        f"Ya existe una decisión con el identificador {id_decision} y contenido "
-                        "distinto.")
-                return previa.registro, False
-            self._exigir_no_terminado()
-            self._exigir_en_cola(id_llamada)
-            self._exigir_version(version_vista, "El turno cambió desde que abrió la llamada; "
-                                                "vuelva a abrirla.")
-            # --- todo lo que puede fallar, ANTES de guardar
-            caso = self._caso(id_llamada)
-            ev = casos.evaluar_eleccion(caso, moviles) if moviles else None
-            reg = casos.construir_registro(
-                caso, id_decision, id_sesion, modalidad, segundos_decision, moviles, motivo,
-                origen="SIMULACION", id_solicitud=f"{self.id_turno}:{id_llamada}", evaluacion=ev)
-            plan = self._planear(ev, caso) if ev else None
+            return self._decidir(id_decision, id_sesion, id_llamada, modalidad, segundos_decision,
+                                 moviles, motivo, version_vista)
+
+    def _decidir(self, id_decision: str, id_sesion: str, id_llamada: str, modalidad: str,
+                 segundos_decision: float, moviles: list[tuple[str, str]], motivo: str | None,
+                 version_vista: int | None, caso: casos.Caso | None = None,
+                 evaluacion: casos.Evaluacion | None = None) -> tuple[dict, bool]:
+        """Cuerpo de `decidir` (con el candado tomado). El despachador simulado pasa el `caso` y la
+        `evaluacion` ya calculados para no repetir el motor."""
+        clave_id = (id_decision or "").strip()
+        clave = _clave(id_llamada, modalidad, [f"{i}:{r}" for i, r in moviles], motivo,
+                       segundos_decision, id_sesion)
+        previa = self._decisiones.get(clave_id)
+        if previa is not None:   # reintento: no se vuelve a aplicar nada (aunque cambie la versión)
+            if previa.clave != clave:
+                raise registro.ErrorConflicto(
+                    f"Ya existe una decisión con el identificador {id_decision} y contenido "
+                    "distinto.")
+            return previa.registro, False
+        self._exigir_no_terminado()
+        self._exigir_en_cola(id_llamada)
+        self._exigir_version(version_vista, "El turno cambió desde que abrió la llamada; "
+                                            "vuelva a abrirla.")
+        # --- todo lo que puede fallar, ANTES de guardar
+        caso = caso or self._caso(id_llamada)
+        ev = (evaluacion or casos.evaluar_eleccion(caso, moviles)) if moviles else None
+        reg = casos.construir_registro(
+            caso, id_decision, id_sesion, modalidad, segundos_decision, moviles, motivo,
+            origen="SIMULACION", id_solicitud=f"{self.id_turno}:{id_llamada}", evaluacion=ev)
+        plan = self._planear(ev, caso) if ev else None
+        if modalidad == casos.MODALIDAD_AUTOMATICA and self._lote is not None:
+            guardado, creado = registro.preparar(reg)   # se guarda en el lote al final del avance
+        else:
             guardado, creado = registro.guardar(reg)
-            # Si creado=False, un intento anterior guardó esta decisión y no llegó a aplicarla (la
-            # memoria del turno no la tiene): se aplica igual, por primera vez.
-            try:
-                self._aplicar(caso, plan, guardado, motivo)
-            except Exception as exc:  # noqa: BLE001 - queda guardada: estado claro y reintento
-                _log.error("Decisión %s guardada en el registro pero no aplicada al turno %s: %r",
-                           clave_id, self.id_turno, exc)
-                self._observaciones[id_llamada] = (
-                    "La decisión quedó guardada en el registro pero no se aplicó al turno; "
-                    "reintente con el mismo identificador.")
-                raise ErrorAplicacion(
-                    "La decisión se guardó, pero no se pudo aplicar al turno; reintente con el "
-                    "mismo identificador.") from exc
-            self._decisiones[clave_id] = _Decision(clave, guardado)
-            return guardado, creado
+        # Si creado=False, un intento anterior guardó esta decisión y no llegó a aplicarla (la
+        # memoria del turno no la tiene): se aplica igual, por primera vez.
+        try:
+            self._aplicar(caso, plan, guardado, motivo)
+        except Exception as exc:  # noqa: BLE001 - queda guardada: estado claro y reintento
+            _log.error("Decisión %s guardada en el registro pero no aplicada al turno %s: %r",
+                       clave_id, self.id_turno, exc)
+            self._observaciones[id_llamada] = (
+                "La decisión quedó guardada en el registro pero no se aplicó al turno; "
+                "reintente con el mismo identificador.")
+            raise ErrorAplicacion(
+                "La decisión se guardó, pero no se pudo aplicar al turno; reintente con el "
+                "mismo identificador.") from exc
+        self._decisiones[clave_id] = _Decision(clave, guardado)
+        if modalidad == casos.MODALIDAD_AUTOMATICA and self._lote is not None and creado:
+            self._lote.append(reg)
+        self._anotar(guardado, id_llamada, modalidad == casos.MODALIDAD_AUTOMATICA)
+        return guardado, creado
+
+    def _anotar(self, guardado: dict, id_llamada: str, automatica: bool) -> None:
+        """Entrada del feed «últimas decisiones» (una por decisión aplicada)."""
+        detalle = guardado.get("detalle") or []
+        self._feed.append({
+            "id_decision": guardado["id_decision"], "minuto": self.reloj, "id_llamada": id_llamada,
+            "codigo": guardado["codigo_emi"],
+            "moviles": [{"id_movil": m["id_movil"], "rol": m["rol"], "tipo_movil": m["tipo"]}
+                        for m in detalle],
+            "pendiente": not detalle, "tipo_plan": guardado["tipo_plan"],
+            "llegada_min": guardado["primera_llegada_min"],
+            "llegada_ambulancia_min": guardado["llegada_ambulancia_min"],
+            "espera_min": max(self.reloj - self._llegadas[id_llamada].minuto, 0.0),
+            "cumple": guardado["cumple"], "automatica": automatica,
+            "modalidad": guardado["modalidad"], "motivo": guardado["motivo"] or None})
 
     def _planear(self, ev: casos.Evaluacion, caso: casos.Caso) -> _Aplicacion:
         """Línea de tiempo de cada móvil elegida sobre una COPIA (minutos del turno). Puede fallar
@@ -433,6 +759,7 @@ class Turno:
                  motivo: str | None) -> None:
         """Confirma lo planeado (solo asignaciones: no hay nada que calcule ni falle a medias)."""
         sid = caso.id_solicitud
+        self._despertar = None   # la flota o la cola cambian: el despachador simulado vuelve a mirar
         if plan is None:   # pendiente: sigue en la cola con el motivo
             self._motivo_pendiente[sid] = (motivo or "").strip()
             self._observaciones.pop(sid, None)
@@ -532,7 +859,9 @@ class Turno:
                 "costo_efectivo": round(self._costo_efectivo, 2),
                 "km_acumulados": round(self._km_efectivo, 3),
                 "costo_acumulado": round(self._costo_efectivo, 2), "ocupacion": ocupacion,
-                "decisiones_guardadas": sum(self._intentos.values())}
+                "decisiones_guardadas": sum(self._intentos.values()),
+                "decisiones_automaticas": sum(1 for d in self._feed
+                                             if d["automatica"] and not d["pendiente"])}
 
     # ---------------------------------------------------------------- estado
     def estado(self) -> dict:
@@ -541,11 +870,18 @@ class Turno:
                 "id_turno": self.id_turno, "foto": self.foto, "semilla": self.semilla,
                 "n_llamadas": self.n_llamadas, "id_escenario": self.id_escenario, "aviso": AVISO,
                 "version": self.version,
+                "despachador": self.despachador,
+                "segundos_por_decision": self.segundos_por_decision,
+                "despachador_libre_en": (round(self._libre_despachador, 3)
+                                         if self.automatico else None),
+                "rotulo_despachador": ROTULO_DESPACHADOR if self.automatico else None,
+                "ultimas_decisiones": [dict(d) for d in reversed(self._feed[-MAX_FEED:])],
                 "rotulos": [
                     f"Simulación sintética: {self.n_llamadas} llamadas muestreadas del histórico "
                     "ficticio; no es una réplica de producción",
                     f"Duración operativa: {self.estimador.rotulo}",
-                    f"R06: {ROTULO_R06}"],
+                    f"R06: {ROTULO_R06}",
+                    *([ROTULO_DESPACHADOR] if self.automatico else [])],
                 "reloj": {"minuto": self.reloj, "instante": self.instante.isoformat(),
                           "inicio": self.inicio.isoformat(), "duracion_min": DURACION_MIN,
                           "limite_min": self._limite() if not self.terminado else self.reloj,

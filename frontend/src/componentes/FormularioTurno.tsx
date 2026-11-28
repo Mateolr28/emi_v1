@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
-import type { FotoTurno } from '../tipos'
+import type { Despachador, FotoTurno } from '../tipos'
+import { ROTULO_DESPACHADOR_SIMULADO, SEGUNDOS_DECISION } from '../turnoLogica'
 
 const FOTOS: { id: FotoTurno; etiqueta: string }[] = [
   { id: 'ESC-02', etiqueta: 'Jueves 18:00 · hora pico' },
@@ -10,6 +11,9 @@ export interface DatosTurno {
   foto: FotoTurno
   nLlamadas: number
   semilla: number
+  despachador: Despachador
+  /** Tiempo simulado que tarda el despachador simulado en cada decisión. */
+  segundosPorDecision: number
 }
 
 interface Props {
@@ -32,6 +36,8 @@ export default function FormularioTurno({ mensaje, creando, onIniciar }: Props) 
   const [foto, setFoto] = useState<FotoTurno>('ESC-02')
   const [n, setN] = useState('200')
   const [semilla, setSemilla] = useState(semillaAleatoria)
+  const [despachador, setDespachador] = useState<Despachador>('automatico')
+  const [segundos, setSegundos] = useState(String(SEGUNDOS_DECISION.defecto))
   const [error, setError] = useState<string | null>(null)
 
   const enviar = (e: FormEvent) => {
@@ -46,8 +52,24 @@ export default function FormularioTurno({ mensaje, creando, onIniciar }: Props) 
       setError(`La semilla debe ser un entero entre 0 y ${SEMILLA_MAX}.`)
       return
     }
+    const seg = Number(segundos)
+    if (
+      despachador === 'automatico' &&
+      (!Number.isFinite(seg) || seg < SEGUNDOS_DECISION.min || seg > SEGUNDOS_DECISION.max)
+    ) {
+      setError(
+        `Los segundos por decisión deben estar entre ${SEGUNDOS_DECISION.min} y ${SEGUNDOS_DECISION.max}.`,
+      )
+      return
+    }
     setError(null)
-    onIniciar({ foto, nLlamadas, semilla: sem })
+    onIniciar({
+      foto,
+      nLlamadas,
+      semilla: sem,
+      despachador,
+      segundosPorDecision: despachador === 'automatico' ? seg : SEGUNDOS_DECISION.defecto,
+    })
   }
 
   return (
@@ -107,6 +129,45 @@ export default function FormularioTurno({ mensaje, creando, onIniciar }: Props) 
           Por defecto es aleatoria (cada turno es distinto); anótela o escriba otra: la misma semilla
           y los mismos valores reproducen el mismo turno.
         </p>
+
+        <label htmlFor="despachador-turno" className="etiqueta-campo">
+          Despachador
+        </label>
+        <select
+          id="despachador-turno"
+          value={despachador}
+          aria-describedby="nota-despachador"
+          onChange={(e) => setDespachador(e.target.value as Despachador)}
+        >
+          <option value="automatico">Automático (simulado)</option>
+          <option value="persona">Persona</option>
+        </select>
+        <p id="nota-despachador" className="aviso-info">
+          {despachador === 'automatico'
+            ? `${ROTULO_DESPACHADOR_SIMULADO}. Al reproducir el turno se van tomando decisiones solas; usted puede pausar y abrir una llamada para decidirla.`
+            : 'Usted decide cada llamada con el motor como apoyo; el reloj solo avanza cuando lo indique.'}
+        </p>
+        {despachador === 'automatico' && (
+          <>
+            <label htmlFor="segundos-decision" className="etiqueta-campo">
+              Segundos por decisión
+            </label>
+            <input
+              id="segundos-decision"
+              type="number"
+              min={SEGUNDOS_DECISION.min}
+              max={SEGUNDOS_DECISION.max}
+              step={1}
+              value={segundos}
+              aria-describedby="nota-segundos"
+              onChange={(e) => setSegundos(e.target.value)}
+            />
+            <p id="nota-segundos" className="detalle">
+              Tiempo simulado que tarda el despachador simulado en cada decisión (entre{' '}
+              {SEGUNDOS_DECISION.min} y {SEGUNDOS_DECISION.max} s): decide una llamada por intervalo.
+            </p>
+          </>
+        )}
 
         {error && (
           <p className="aviso-error" role="alert">

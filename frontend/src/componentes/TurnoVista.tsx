@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { plural } from '../formato'
 import type { EstadoTurno, LlamadaCola, Modalidad, RespuestaDecisionTurno } from '../tipos'
 import {
   MINUTOS_ANUNCIO,
+  VELOCIDADES,
+  esAutomatico,
   filtrarCola,
   filtrarFlota,
   filtrosIniciales,
@@ -12,6 +15,7 @@ import { useTurno } from '../useTurno'
 import type { MapaZonas } from '../zonas'
 import BarraTurno from './BarraTurno'
 import ColaTurno, { type BloqueoCola } from './ColaTurno'
+import DecisionesRecientes from './DecisionesRecientes'
 import FiltrosTurno from './FiltrosTurno'
 import FormularioTurno from './FormularioTurno'
 import LlamadaTurno from './LlamadaTurno'
@@ -24,6 +28,8 @@ export { CLAVE_TURNO } from '../useTurno'
 export { INTERVALO_REPRODUCCION_MS } from '../useReproduccion'
 
 export const MENSAJE_TURNO_TERMINADO = 'Turno terminado: estas son las métricas finales'
+export const AVISO_MODO_NO_CONFIRMADO =
+  'El servidor no confirmó el modo automático: sigue decidiendo la persona. Puede que la API sea una versión anterior; reinícielo.'
 
 const BARRA_VACIA: EstadoCasoParaBarra = {
   instante: null,
@@ -48,6 +54,9 @@ function textoAnuncio(e: EstadoTurno): string {
     `Minuto ${Math.floor(e.reloj.minuto)} de ${e.reloj.limite_min}. ` +
     `Pendientes: ${e.metricas.pendientes}, ${e.metricas.pendientes_exceden_objetivo} exceden el objetivo. ` +
     `Despachadas: ${e.metricas.despachadas}.` +
+    (esAutomatico(e)
+      ? ` ${plural(e.metricas.decisiones_automaticas ?? 0, 'decisión', 'decisiones')} del despachador simulado.`
+      : '') +
     (e.terminado ? ' El turno terminó.' : '')
   )
 }
@@ -62,7 +71,17 @@ function textoFiltros(e: EstadoTurno, f: Filtros): string {
 export default function TurnoVista({ modalidad, idSesion, zonas, onEstado, onAbierta }: Props) {
   const limpiarRef = useRef<() => void>(() => {})
   const turno = useTurno(useCallback(() => limpiarRef.current(), []))
-  const { estado, idTurno, avanzar, refrescar, setEstado, reiniciar, iniciar: crear } = turno
+  const {
+    estado,
+    idTurno,
+    avanzar,
+    esperarAvance,
+    cambiarDespachador,
+    refrescar,
+    setEstado,
+    reiniciar,
+    iniciar: crear,
+  } = turno
 
   const [apertura, setApertura] = useState<{ idLlamada: string; n: number } | null>(null)
   const [filtros, setFiltros] = useState<Filtros>(filtrosIniciales)
@@ -70,17 +89,32 @@ export default function TurnoVista({ modalidad, idSesion, zonas, onEstado, onAbi
   const [ocupado, setOcupado] = useState(false)
   const [idGuardado, setIdGuardado] = useState<string | null>(null)
   const [anuncio, setAnuncio] = useState('')
+  const [velocidad, setVelocidad] = useState<number>(VELOCIDADES[0])
+  const [avisoModo, setAvisoModo] = useState<string | null>(null)
 
+  // Llamada que la persona pulsó durante un avance: se abre al terminar el avance si sigue en cola.
+  const intencionRef = useRef<string | null>(null)
   const terminado = estado?.terminado ?? false
+  const automatico = estado ? esAutomatico(estado) : false
   // Con el turno terminado no hay llamada que decidir: el panel no se muestra.
   const llamadaAbierta = apertura !== null && !terminado
+  const vigenteRef = useRef({ llamadaAbierta, ocupado, terminado })
+  useEffect(() => {
+    vigenteRef.current = { llamadaAbierta, ocupado, terminado }
+  })
 
-  const avanzarUnMinuto = useCallback(async () => (await avanzar(1)) !== null, [avanzar])
+  // Cada tick de la reproducción avanza `velocidad` minutos. Lleva la llamada abierta (si hubiera)
+  // para que el despachador simulado no la tome; la reproducción igual se pausa al abrirla.
+  const idAbierta = apertura?.idLlamada ?? null
+  const avanzarTick = useCallback(
+    async () => (await avanzar(velocidad, idAbierta ? [idAbierta] : [])) !== null,
+    [avanzar, velocidad, idAbierta],
+  )
   const reproduccion = useReproduccion({
     habilitada: !llamadaAbierta && !terminado,
     avanzando: turno.avanzando,
     version: estado?.version ?? null,
-    avanzar: avanzarUnMinuto,
+    avanzar: avanzarTick,
   })
   const { pausar } = reproduccion
 
@@ -91,6 +125,8 @@ export default function TurnoVista({ modalidad, idSesion, zonas, onEstado, onAbi
       setResaltadas([])
       setIdGuardado(null)
       setAnuncio('')
+      intencionRef.current = null
+      setAvisoModo(null)
       pausar()
       onEstado(BARRA_VACIA)
     }
@@ -114,11 +150,13 @@ export default function TurnoVista({ modalidad, idSesion, zonas, onEstado, onAbi
     if (e) {
       setFiltros(filtrosIniciales())
       setAnuncio(`Turno iniciado. ${textoAnuncio(e)}`)
+      // Un servidor antiguo ignora `despachador` y devuelve «persona»: se avisa en lugar de callar.
+      setAvisoModo(d.despachador === 'automatico' && !esAutomatico(e) ? AVISO_MODO_NO_CONFIRMADO : null)
     }
   }
 
   const avanzarManual = async (minutos: number) => {
-    const e = await avanzar(minutos)
+    const e = await avanzar(minutos, idAbierta ? [idAbierta] : [])
     if (e) setAnuncio(textoAnuncio(e))
   }
 
@@ -163,10 +201,38 @@ export default function TurnoVista({ modalidad, idSesion, zonas, onEstado, onAbi
           : null
 
   const abrir = (l: LlamadaCola) => {
+    if (bloqueo === 'avanzando') {
+      // El botón sigue activo durante el avance (aria-disabled): se pausa, se guarda la intención y
+      // se resuelve cuando el avance termine.
+      pausar()
+      void abrirTrasAvance(l.id_llamada)
+      return
+    }
     if (bloqueo !== null) return
     pausar() // se pausa solo al abrir una llamada
     setIdGuardado(null)
     setApertura((a) => ({ idLlamada: l.id_llamada, n: (a?.n ?? 0) + 1 }))
+  }
+
+  // Clic diferido: al terminar el avance se abre la llamada si sigue en la cola; si no, se dice quién
+  // se la llevó (el despachador simulado, o simplemente ya no está). Gana el último clic.
+  const abrirTrasAvance = async (idLlamada: string) => {
+    intencionRef.current = idLlamada
+    const e = await esperarAvance()
+    if (intencionRef.current !== idLlamada) return
+    intencionRef.current = null
+    const v = vigenteRef.current
+    if (!e || v.llamadaAbierta || v.terminado || v.ocupado) return
+    if (e.cola.some((l) => l.id_llamada === idLlamada)) {
+      setIdGuardado(null)
+      setApertura((a) => ({ idLlamada, n: (a?.n ?? 0) + 1 }))
+    } else {
+      setAnuncio(
+        esAutomatico(e)
+          ? `La ${idLlamada} ya la tomó el despachador simulado`
+          : `La ${idLlamada} ya no está en la cola`,
+      )
+    }
   }
 
   const cerrarLlamada = useCallback(
@@ -196,6 +262,24 @@ export default function TurnoVista({ modalidad, idSesion, zonas, onEstado, onAbi
     },
     [onEstado, setEstado],
   )
+
+  const cambiarModo = async (automatico: boolean) => {
+    if (!estado || esAutomatico(estado) === automatico) return
+    pausar()
+    const nuevo = await cambiarDespachador(automatico ? 'automatico' : 'persona')
+    if (nuevo) {
+      if (automatico && !esAutomatico(nuevo)) {
+        setAvisoModo(AVISO_MODO_NO_CONFIRMADO)
+        return
+      }
+      setAvisoModo(null)
+      setAnuncio(
+        automatico
+          ? 'Decide el despachador simulado: elige la recomendación n.º 1 del motor.'
+          : 'Decide la persona: el despachador simulado queda detenido.',
+      )
+    }
+  }
 
   const cambiarFiltros = (f: Filtros) => {
     setFiltros(f)
@@ -273,6 +357,9 @@ export default function TurnoVista({ modalidad, idSesion, zonas, onEstado, onAbi
         ocupado={ocupado}
         onAvanzar={(m) => void avanzarManual(m)}
         onReproducir={reproduccion.alternar}
+        velocidad={velocidad}
+        onVelocidad={setVelocidad}
+        onCambiarDespachador={(a) => void cambiarModo(a)}
         onTerminar={terminar}
       />
       <div className="solo-lectores" role="status" aria-live="polite" aria-atomic="true">
@@ -281,6 +368,11 @@ export default function TurnoVista({ modalidad, idSesion, zonas, onEstado, onAbi
       {turno.errorAvance && (
         <p className="aviso-error aviso-turno" role="alert">
           {turno.errorAvance}
+        </p>
+      )}
+      {avisoModo && (
+        <p className="aviso-error aviso-turno" role="alert">
+          {avisoModo}
         </p>
       )}
       {idGuardado && (
@@ -337,6 +429,13 @@ export default function TurnoVista({ modalidad, idSesion, zonas, onEstado, onAbi
             onReabrir={reabrir}
             onTurnoPerdido={reiniciar}
             onCerrar={cerrarLlamada}
+          />
+        ) : automatico ? (
+          <DecisionesRecientes
+            decisiones={estado.ultimas_decisiones ?? []}
+            automatico
+            libreEn={estado.despachador_libre_en ?? null}
+            minutoActual={estado.reloj.minuto}
           />
         ) : (
           <aside className="derecha" aria-label="Recomendación y decisión">

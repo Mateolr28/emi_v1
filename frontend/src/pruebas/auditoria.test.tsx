@@ -529,3 +529,16 @@ function simular(decisiones = DECISIONES, comparaciones: ComparacionDecision[] =
   )
   return llamadas
 }
+
+
+describe('despachador simulado y la comparación con la referencia', () => {
+  it('una decisión AUTOMATICA nunca figura entre los puntos comparados', async () => {
+    simular(DECISIONES, [comp('S01'), comp('A01', { modalidad: 'AUTOMATICA' })])
+    render(<IndicadoresVista idSesion="sesion-xyz" />)
+    await screen.findByText('Decisiones registradas')
+    await userEvent.click(screen.getByText(/Ver mis decisiones frente a la referencia/))
+    await screen.findByText('Misma móvil que la referencia')
+    expect(screen.getAllByText(/1 punto decidido por esta sesión/).length).toBeGreaterThan(0)
+    expect(screen.queryByText(/2 puntos decididos/)).toBeNull()
+  })
+})

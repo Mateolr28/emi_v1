@@ -3,6 +3,7 @@ import type {
   Caso,
   CasoTurno,
   CuerpoDecisionTurno,
+  Despachador,
   EstadoModelos,
   EstadoTurno,
   FotoTurno,
@@ -179,13 +180,21 @@ export async function crearTurno(
   foto: FotoTurno,
   nLlamadas: number,
   semilla: number,
+  despachador: Despachador = 'persona',
+  segundosPorDecision = 60,
 ): Promise<{ id_turno: string; estado: EstadoTurno }> {
   const { datos } = await pedir<{ id_turno: string; estado: EstadoTurno }>(
     '/api/turnos',
     {
       method: 'POST',
       headers: JSON_POST,
-      body: JSON.stringify({ foto, n_llamadas: nLlamadas, semilla }),
+      body: JSON.stringify({
+        foto,
+        n_llamadas: nLlamadas,
+        semilla,
+        despachador,
+        segundos_por_decision: segundosPorDecision,
+      }),
     },
     {
       tiempoMs: TIEMPO_GET_MS,
@@ -203,13 +212,42 @@ export async function avanzarTurno(
   idTurno: string,
   minutos: number,
   desdeVersion: number,
+  llamadasAbiertas: string[] = [],
 ): Promise<EstadoTurno> {
   const { datos } = await pedir<EstadoTurno>(
     `/api/turnos/${encodeURIComponent(idTurno)}/avanzar`,
     {
       method: 'POST',
       headers: JSON_POST,
-      body: JSON.stringify({ minutos, desde_version: desdeVersion }),
+      body: JSON.stringify({
+        minutos,
+        desde_version: desdeVersion,
+        // el despachador simulado no toca las llamadas que la persona tiene abiertas
+        ...(llamadasAbiertas.length > 0 ? { llamadas_abiertas: llamadasAbiertas } : {}),
+      }),
+    },
+    { tiempoMs: TIEMPO_GET_MS, validar: esEstadoTurno },
+  )
+  return datos
+}
+
+/** Cambia en caliente quién decide (persona o despachador simulado). */
+export async function cambiarDespachadorTurno(
+  idTurno: string,
+  despachador: Despachador,
+  desdeVersion: number,
+  segundosPorDecision?: number,
+): Promise<EstadoTurno> {
+  const { datos } = await pedir<EstadoTurno>(
+    `/api/turnos/${encodeURIComponent(idTurno)}/despachador`,
+    {
+      method: 'POST',
+      headers: JSON_POST,
+      body: JSON.stringify({
+        despachador,
+        desde_version: desdeVersion,
+        ...(segundosPorDecision === undefined ? {} : { segundos_por_decision: segundosPorDecision }),
+      }),
     },
     { tiempoMs: TIEMPO_GET_MS, validar: esEstadoTurno },
   )

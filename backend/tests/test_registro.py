@@ -258,3 +258,99 @@ def test_candado_ocupado_agota_el_tiempo_y_viejo_se_elimina(ruta_registro, monke
     os.utime(candado, (viejo, viejo))
     registro.guardar(_reg())
     assert len(registro.listar()) == 1 and not candado.exists()
+
+
+# ----------------------------------------------------------- guardar_lote (anexado e índice)
+
+def test_guardar_lote_anexa_una_vez_y_es_idempotente(ruta_registro):
+    lote = [_reg("a", sesion="S1"), _reg("b", "MOV-003", solicitud="ESC-01-S02", sesion="S1")]
+    salida = registro.guardar_lote(lote)
+    assert [c for _r, c in salida] == [True, True]
+    assert [d["id_decision"] for d in registro.listar()] == ["a", "b"]
+    otra = registro.guardar_lote(lote + [_reg("c", sesion="S2")])        # a y b ya existen
+    assert [c for _r, c in otra] == [False, False, True]
+    assert [d["id_decision"] for d in registro.listar()] == ["a", "b", "c"]
+    assert registro.guardar_lote([]) == []
+    assert not list(ruta_registro.parent.glob("*.tmp"))
+    assert not list(ruta_registro.parent.glob("*.lock"))
+
+
+def test_guardar_lote_mismas_reglas_que_guardar(ruta_registro):
+    registro.guardar_lote([_reg("a", sesion="S1")])
+    antes = ruta_registro.read_text(encoding="utf-8")
+    with pytest.raises(registro.ErrorConflicto):                          # mismo id, otro contenido
+        registro.guardar_lote([_reg("z", sesion="S9"), _reg("a", "MOV-003", sesion="S1")])
+    with pytest.raises(registro.ErrorDuplicadoSesion):                    # mismo punto y sesión
+        registro.guardar_lote([_reg("q", "MOV-003", sesion="S1")])
+    with pytest.raises(registro.ErrorDuplicadoSesion):                    # dentro del propio lote
+        registro.guardar_lote([_reg("m", sesion="S5"), _reg("n", "MOV-003", sesion="S5")])
+    assert ruta_registro.read_text(encoding="utf-8") == antes             # todo o nada
+
+
+def test_guardar_lote_neutraliza_formulas_y_conserva_ids_como_texto(ruta_registro):
+    reg = _reg("=cmd", sesion="@s")
+    reg["motivo"] = "+SUMA(1;2)"
+    registro.guardar_lote([reg])
+    with open(ruta_registro, encoding="utf-8", newline="") as f:
+        fila = list(csv.DictReader(f))[0]
+    assert fila["id_decision"] == "'=cmd" and fila["motivo"] == "'+SUMA(1;2)"
+    d = registro.listar()[0]
+    assert (d["id_decision"], d["id_sesion"], d["motivo"]) == ("=cmd", "@s", "+SUMA(1;2)")
+    assert d["codigo_emi"] == "03"
+
+
+def test_guardar_lote_fallo_deja_el_archivo_intacto_y_permite_reintentar(ruta_registro,
+                                                                          monkeypatch):
+    registro.guardar_lote([_reg("a", sesion="S1")])
+    antes = ruta_registro.read_bytes()
+    abierto = open
+    llamadas = {"n": 0}
+
+    def falla_al_escribir(ruta, modo="r", *a, **k):
+        f = abierto(ruta, modo, *a, **k)
+        if modo == "ab" and llamadas["n"] == 0:
+            llamadas["n"] += 1
+            real = f.write
+
+            def escribe_y_rompe(datos):
+                real(datos[: len(datos) // 2])
+                raise OSError("corte")
+            f.write = escribe_y_rompe
+        return f
+    monkeypatch.setattr("builtins.open", falla_al_escribir)
+    with pytest.raises(registro.ErrorEscritura):
+        registro.guardar_lote([_reg("b", "MOV-003", sesion="S2")])
+    monkeypatch.setattr("builtins.open", abierto)
+    assert ruta_registro.read_bytes() == antes
+    assert [c for _r, c in registro.guardar_lote([_reg("b", "MOV-003", sesion="S2")])] == [True]
+    assert [d["id_decision"] for d in registro.listar()] == ["a", "b"]
+
+
+def test_el_indice_se_invalida_si_el_archivo_cambia_por_fuera(ruta_registro):
+    registro.guardar_lote([_reg("a", sesion="S1")])
+    registro.preparar(_reg("a", sesion="S1"))                              # índice cargado
+    # otro proceso reescribe el archivo (aquí: vaciarlo a solo el encabezado)
+    ruta_registro.write_text(",".join(registro.COLUMNAS) + "\n", encoding="utf-8")
+    assert registro.preparar(_reg("a", sesion="S1"))[1] is True            # ya no existe
+    # y añade una fila por fuera con `guardar` (reescribe el archivo)
+    registro.guardar(_reg("b", "MOV-003", sesion="S2"))
+    with pytest.raises(registro.ErrorConflicto):
+        registro.preparar(_reg("b", sesion="S2"))
+    assert [c for _r, c in registro.guardar_lote([_reg("b", "MOV-003", sesion="S2")])] == [False]
+
+
+def test_preparar_no_escribe_nada(ruta_registro):
+    r, creado = registro.preparar(_reg("a"))
+    assert creado and r["id_decision"] == "a"
+    assert registro.listar() == [] and not ruta_registro.exists()
+
+
+def test_guardar_lote_rapido_con_un_registro_grande(ruta_registro):
+    base = _reg("x0")
+    lote = [{**base, "id_decision": f"x{i}", "id_sesion": f"s{i}"} for i in range(1000)]
+    registro.guardar_lote(lote)
+    inicio = time.perf_counter()
+    for i in range(20):
+        registro.guardar_lote([{**base, "id_decision": f"y{i}", "id_sesion": f"t{i}"}])
+    assert time.perf_counter() - inicio < 3.0     # sin releer ni reescribir las 1000 filas
+    assert len(registro.listar()) == 1020

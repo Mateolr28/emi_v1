@@ -234,3 +234,28 @@ describe('formato es-CO y escala', () => {
     expect(indicesEtiquetados(Array.from({ length: 30 }, () => null)).size).toBe(0)
   })
 })
+
+
+describe('despachador simulado (modalidad AUTOMATICA)', () => {
+  const auto = (id: string, seg: number) =>
+    decision({ id_decision: id, origen: 'SIMULACION', modalidad: 'AUTOMATICA', segundos_decision: seg })
+
+  it('se acepta como modalidad válida y el filtro la separa de las humanas', () => {
+    expect(normalizarDecision(auto('a1', 60))).not.toBeNull()
+    expect(normalizarDecision({ ...auto('a2', 60), modalidad: 'ROBOT' })).toBeNull()
+    const todas = [...DECISIONES, auto('a1', 60), auto('a2', 60)]
+    expect(filtrar(todas, { ...SIN_FILTROS, modalidad: 'AUTOMATICA' }).map((d) => d.id_decision)).toEqual(['a1', 'a2'])
+  })
+
+  it('no contamina la mediana de segundos de decisión ni las barras por modalidad', () => {
+    const sin = resumenEnsayos(DECISIONES)
+    const con = resumenEnsayos([...DECISIONES, auto('a1', 600), auto('a2', 600), auto('a3', 600)])
+    expect(con.medianaSeg).toBe(sin.medianaSeg)
+    expect(con.porModalidad).toEqual(sin.porModalidad)
+    expect(con.porEscenario).toEqual(sin.porEscenario)
+    // pero sí cuentan en el total y en el origen SIMULACION
+    expect(con.total).toBe(sin.total + 3)
+    expect(con.automaticas).toBe(3)
+    expect(con.porOrigen.SIMULACION).toBe(sin.porOrigen.SIMULACION + 3)
+  })
+})

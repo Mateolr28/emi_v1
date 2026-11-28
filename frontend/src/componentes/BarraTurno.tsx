@@ -1,5 +1,6 @@
 import { instanteEscenario } from '../formato'
 import type { EstadoTurno } from '../tipos'
+import { ROTULO_DESPACHADOR_SIMULADO, VELOCIDADES, esAutomatico } from '../turnoLogica'
 
 interface Props {
   estado: EstadoTurno
@@ -10,10 +11,19 @@ interface Props {
   ocupado: boolean
   onAvanzar: (minutos: number) => void
   onReproducir: () => void
+  /** Minutos simulados por tick de la reproducción. */
+  velocidad: number
+  onVelocidad: (minutos: number) => void
+  /** Cambia en caliente quién decide (despachador simulado o persona). */
+  onCambiarDespachador: (automatico: boolean) => void
   onTerminar: () => void
 }
 
 const PASOS = [1, 5, 15]
+
+/** Qué significa cada velocidad: minutos simulados por cada tick de 2 segundos reales. */
+const textoVelocidad = (v: number) =>
+  `${v} ${v === 1 ? 'minuto simulado' : 'minutos simulados'} cada 2 segundos`
 
 export default function BarraTurno({
   estado,
@@ -23,10 +33,14 @@ export default function BarraTurno({
   ocupado,
   onAvanzar,
   onReproducir,
+  velocidad,
+  onVelocidad,
+  onCambiarDespachador,
   onTerminar,
 }: Props) {
   const { reloj } = estado
   const sinAvance = estado.terminado || llamadaAbierta || avanzando
+  const automatico = esAutomatico(estado)
   return (
     <section className="barra-turno" aria-label="Reloj y controles del turno">
       <div className="barra-turno-reloj">
@@ -58,11 +72,53 @@ export default function BarraTurno({
         >
           {reproduciendo ? 'Pausar' : 'Reproducir'}
         </button>
+        <div className="grupo-botones" role="group" aria-label="Velocidad de reproducción">
+          <span className="etiqueta-pequena">Velocidad</span>
+          {VELOCIDADES.map((v) => (
+            <button
+              key={v}
+              type="button"
+              className="boton-secundario"
+              aria-pressed={velocidad === v}
+              title={textoVelocidad(v)}
+              aria-label={textoVelocidad(v)}
+              onClick={() => onVelocidad(v)}
+            >
+              {v}×
+            </button>
+          ))}
+        </div>
+        <div className="grupo-botones" role="group" aria-label="Quién decide">
+          <span className="etiqueta-pequena">Despachador</span>
+          <button
+            type="button"
+            className="boton-secundario"
+            aria-pressed={automatico}
+            aria-label="Despachador automático (simulado)"
+            disabled={estado.terminado || llamadaAbierta || avanzando}
+            onClick={() => onCambiarDespachador(true)}
+          >
+            Automático
+          </button>
+          <button
+            type="button"
+            className="boton-secundario"
+            aria-pressed={!automatico}
+            aria-label="Despachador: persona"
+            disabled={estado.terminado || llamadaAbierta || avanzando}
+            onClick={() => onCambiarDespachador(false)}
+          >
+            Persona
+          </button>
+        </div>
         <button type="button" className="boton-primario" disabled={ocupado} onClick={onTerminar}>
           {estado.terminado ? 'Nuevo turno' : 'Terminar turno'}
         </button>
       </div>
       <div className="barra-turno-avisos">
+        {automatico && (
+          <p className="aviso-info rotulo-despachador">{ROTULO_DESPACHADOR_SIMULADO}</p>
+        )}
         {llamadaAbierta && <p className="aviso-info">El reloj está detenido mientras decide.</p>}
         {reloj.prorroga && !estado.terminado && (
           <p className="aviso-info">
@@ -77,9 +133,11 @@ export default function BarraTurno({
         )}
         <ul className="rotulos-turno">
           <li>{estado.aviso}</li>
-          {estado.rotulos.map((r) => (
-            <li key={r}>{r}</li>
-          ))}
+          {estado.rotulos
+            .filter((r) => r !== ROTULO_DESPACHADOR_SIMULADO)
+            .map((r) => (
+              <li key={r}>{r}</li>
+            ))}
         </ul>
       </div>
     </section>

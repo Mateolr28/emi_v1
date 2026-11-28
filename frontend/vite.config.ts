@@ -8,6 +8,8 @@ export default defineConfig({
     host: '127.0.0.1',
     // Si el puerto 5173 está ocupado, falla en vez de moverse (CORS y el proxy esperan 5173).
     strictPort: true,
+    // Permite el enlace temporal de Cloudflare Tunnel (cloudflared tunnel --url ...).
+    allowedHosts: ['.trycloudflare.com'],
     proxy: {
       '/api': 'http://127.0.0.1:8000',
     },

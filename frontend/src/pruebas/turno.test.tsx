@@ -4,7 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../App'
 import { colocarLlamadas } from '../colocacion'
 import { iconoLlamada, iconoMovil } from '../marcadores'
-import type { EstadoTurno, LlamadaCola, Modalidad, MovilTurno } from '../tipos'
+import type {
+  DecisionFeed,
+  Despachador,
+  EstadoTurno,
+  LlamadaCola,
+  Modalidad,
+  MovilTurno,
+} from '../tipos'
 import {
   aMovilFlota,
   filtrarCola,
@@ -160,6 +167,27 @@ function estadoTurno(
   }
 }
 
+const decisionFeed = (n: number): DecisionFeed => ({
+  id_decision: `AUTO-${ID_TURNO}-X${n}-1`,
+  minuto: n,
+  id_llamada: `X${n}`,
+  codigo: n % 2 ? '07' : '01',
+  moviles: [{ id_movil: `MOV-0${10 + n}`, rol: 'ATENCION_Y_TRASLADO', tipo_movil: 'TAM' }],
+  pendiente: false,
+  tipo_plan: 'SIMPLE',
+  llegada_min: 7.5,
+  llegada_ambulancia_min: null,
+  espera_min: 1,
+  cumple: n % 2 === 1,
+  automatica: true,
+  modalidad: 'AUTOMATICA',
+  motivo: null,
+})
+
+/** Decisiones de los minutos 1..m, la más reciente primero (máximo 20). */
+const feedHasta = (m: number): DecisionFeed[] =>
+  Array.from({ length: Math.min(Math.floor(m), 20) }, (_, i) => decisionFeed(Math.floor(m) - i))
+
 interface Llamada {
   url: string
   init?: RequestInit
@@ -174,6 +202,8 @@ interface Opciones {
   terminado?: boolean
   /** Versión del turno simulado (la prueba puede cambiarla para simular otra pestaña). */
   sim?: { version: number }
+  /** Quién decide en el turno simulado (sin indicar: como un servidor antiguo, la persona). */
+  despachador?: Despachador
   /** Se evalúa antes que la simulación; una respuesta la reemplaza (si devuelve undefined, sigue). */
   intercepta?: (url: string, init?: RequestInit) => Response | Promise<Response | undefined> | undefined
 }
@@ -183,14 +213,27 @@ function simularApi({
   turnoInexistente = false,
   terminado = false,
   sim = { version: 0 },
+  despachador: despachadorInicial,
   intercepta,
 }: Opciones = {}) {
+  let despachador = despachadorInicial
   const llamadas: Llamada[] = []
   const respuestasPost = [...post]
   let minuto = 0
   const cola = [llamada('T001', '01'), llamada('T002', '03', { motivo_pendiente: 'Sin móvil disponible' })]
-  const actual = () =>
+  const base = () =>
     estadoTurno(minuto, minuto >= 5 ? [...cola, llamada('T003', '07')] : cola, terminado, sim.version)
+  // con el despachador simulado el estado trae una decisión por minuto avanzado (la más nueva primero)
+  const actual = (): EstadoTurno =>
+    despachador === undefined
+      ? base()
+      : {
+          ...base(),
+          despachador,
+          segundos_por_decision: 60,
+          despachador_libre_en: despachador === 'automatico' ? minuto : null,
+          ultimas_decisiones: despachador === 'automatico' ? feedHasta(minuto) : [],
+        }
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
@@ -227,6 +270,12 @@ function simularApi({
           )
         }
         minuto += cuerpo.minutos
+        sim.version += 1
+        return Response.json(actual())
+      }
+      if (url === `/api/turnos/${ID_TURNO}/despachador`) {
+        const cuerpo = JSON.parse(String(init?.body))
+        despachador = cuerpo.despachador
         sim.version += 1
         return Response.json(actual())
       }
@@ -280,6 +329,7 @@ const irAlTurno = async (u: ReturnType<typeof userEvent.setup>) =>
 
 async function iniciarTurno(u: ReturnType<typeof userEvent.setup>) {
   await irAlTurno(u)
+  await u.selectOptions(await screen.findByLabelText('Despachador'), 'persona')
   await u.click(await screen.findByRole('button', { name: 'Iniciar turno' }))
   await screen.findByText(/minuto 0 de 240/)
 }
@@ -318,7 +368,13 @@ describe('inicio del turno', () => {
     await screen.findByText(/minuto 0 de 240/)
 
     const post = llamadas.find((l) => l.url === '/api/turnos' && l.init?.method === 'POST')!
-    expect(JSON.parse(String(post.init?.body))).toEqual({ foto: 'ESC-04', n_llamadas: 50, semilla: 7 })
+    expect(JSON.parse(String(post.init?.body))).toEqual({
+      foto: 'ESC-04',
+      n_llamadas: 50,
+      semilla: 7,
+      despachador: 'automatico',
+      segundos_por_decision: 60,
+    })
     expect(sessionStorage.getItem('torre.turno')).toBe(ID_TURNO)
     expect(screen.getByText(/Simulación sintética/)).toBeTruthy()
     expect(screen.getByText(/Duración operativa: mediana histórica/)).toBeTruthy()
@@ -334,7 +390,13 @@ describe('inicio del turno', () => {
     await u.click(screen.getByRole('button', { name: 'Iniciar turno' }))
     await screen.findByText(/minuto 0 de 240/)
     const post = llamadas.find((l) => l.url === '/api/turnos')!
-    expect(JSON.parse(String(post.init?.body))).toEqual({ foto: 'ESC-02', n_llamadas: 200, semilla: mostrada })
+    expect(JSON.parse(String(post.init?.body))).toEqual({
+      foto: 'ESC-02',
+      n_llamadas: 200,
+      semilla: mostrada,
+      despachador: 'automatico',
+      segundos_por_decision: 60,
+    })
   })
 
   it('rechaza un número de llamadas fuera de rango sin llamar a la API', async () => {
@@ -722,7 +784,7 @@ describe('turno terminado y cola bloqueada', () => {
     expect(screen.getByRole('table', { name: 'Cumplimiento y espera por código' })).toBeTruthy()
   })
 
-  it('la cola se bloquea mientras hay un avance en vuelo y se libera al terminar', async () => {
+  it('la cola se marca aria-disabled (sin perder el foco) durante un avance y se libera al terminar', async () => {
     let liberar: () => void = () => {}
     const espera = new Promise<void>((r) => {
       liberar = r
@@ -736,15 +798,105 @@ describe('turno terminado y cola bloqueada', () => {
     render(<App />)
     const u = userEvent.setup()
     await iniciarTurno(u)
-    expect((await botonLlamada('T001')).hasAttribute('disabled')).toBe(false)
+    const boton = await botonLlamada('T002')
+    expect(boton.getAttribute('aria-disabled')).toBeNull()
     await u.click(screen.getByRole('button', { name: '+1 min' }))
-    await waitFor(() => expect(screen.getByRole('button', { name: /T001/ }).hasAttribute('disabled')).toBe(true))
-    await u.click(screen.getByRole('button', { name: /T001/ })) // no abre nada
-    expect(screen.queryByText('Alternativas del motor')).toBeNull()
+    await waitFor(() => expect(screen.getByRole('button', { name: /T002/ }).getAttribute('aria-disabled')).toBe('true'))
+    expect(screen.getByRole('button', { name: /T002/ }).hasAttribute('disabled')).toBe(false)
+    // un botón realmente deshabilitado no admite el foco: con aria-disabled el foco se conserva (ticks)
+    screen.getByRole('button', { name: /T002/ }).focus()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: /T002/ }))
     await act(async () => {
       liberar()
     })
-    await waitFor(() => expect(screen.getByRole('button', { name: /T001/ }).hasAttribute('disabled')).toBe(false))
+    await waitFor(() => expect(screen.getByRole('button', { name: /T002/ }).getAttribute('aria-disabled')).toBeNull())
+  })
+
+  describe('clic en la cola durante un avance', () => {
+    const regionAnuncio = () => document.querySelector('[role="status"][aria-live="polite"]')!.textContent
+
+    it('guarda la intención y abre la llamada al terminar el avance si sigue en la cola', async () => {
+      let liberar: () => void = () => {}
+      const espera = new Promise<void>((r) => {
+        liberar = r
+      })
+      simularApi({
+        intercepta: async (url) => {
+          if (url.endsWith('/avanzar')) await espera
+          return undefined
+        },
+      })
+      render(<App />)
+      const u = userEvent.setup()
+      await iniciarTurno(u)
+      await u.click(screen.getByRole('button', { name: '+1 min' }))
+      await waitFor(() => expect(screen.getByRole('button', { name: /T001/ }).getAttribute('aria-disabled')).toBe('true'))
+      await u.click(screen.getByRole('button', { name: /T001/ }))
+      expect(screen.queryByText('Alternativas del motor')).toBeNull() // todavía no: el avance sigue
+      await act(async () => {
+        liberar()
+      })
+      expect(await screen.findByText('Alternativas del motor')).toBeTruthy()
+    })
+
+    it('si la tomó el despachador simulado durante el avance, lo anuncia y no abre nada', async () => {
+      let liberar: () => void = () => {}
+      const espera = new Promise<void>((r) => {
+        liberar = r
+      })
+      simularApi({
+        despachador: 'automatico',
+        intercepta: async (url) => {
+          if (!url.endsWith('/avanzar')) return undefined
+          await espera
+          return Response.json({
+            ...estadoTurno(1, [llamada('T002', '03')], false, 1),
+            despachador: 'automatico',
+            segundos_por_decision: 60,
+            despachador_libre_en: 2,
+            ultimas_decisiones: [],
+          })
+        },
+      })
+      render(<App />)
+      const u = userEvent.setup()
+      await irAlTurno(u)
+      await u.click(await screen.findByRole('button', { name: 'Iniciar turno' }))
+      await screen.findByText(/minuto 0 de 240/)
+      await u.click(screen.getByRole('button', { name: '+1 min' }))
+      await waitFor(() => expect(screen.getByRole('button', { name: /T001/ }).getAttribute('aria-disabled')).toBe('true'))
+      await u.click(screen.getByRole('button', { name: /T001/ }))
+      await act(async () => {
+        liberar()
+      })
+      await waitFor(() => expect(regionAnuncio()).toBe('La T001 ya la tomó el despachador simulado'))
+      expect(screen.queryByText('Alternativas del motor')).toBeNull()
+      expect(screen.queryByRole('button', { name: /T001/ })).toBeNull()
+    })
+  })
+
+  it('el anuncio del avance incluye cuántas decisiones tomó el despachador simulado (M9)', async () => {
+    simularApi({ despachador: 'automatico' })
+    render(<App />)
+    const u = userEvent.setup()
+    await irAlTurno(u)
+    await u.click(await screen.findByRole('button', { name: 'Iniciar turno' }))
+    await screen.findByText(/minuto 0 de 240/)
+    await u.click(screen.getByRole('button', { name: '+1 min' }))
+    await screen.findByText(/minuto 1 de 240/)
+    expect(document.querySelector('[role="status"][aria-live="polite"]')!.textContent).toMatch(
+      /\d+ decisiones? del despachador simulado/,
+    )
+  })
+
+  it('avisa si se pidió el despachador automático y el servidor devuelve otro modo (M8)', async () => {
+    simularApi() // servidor antiguo: el estado no trae `despachador`
+    render(<App />)
+    const u = userEvent.setup()
+    await irAlTurno(u)
+    await u.click(await screen.findByRole('button', { name: 'Iniciar turno' }))
+    await screen.findByText(/minuto 0 de 240/)
+    expect((await screen.findByRole('alert')).textContent).toMatch(/no confirmó el modo automático/)
   })
 })
 
@@ -885,5 +1037,111 @@ describe('lógica de filtros', () => {
     const dos = colocarLlamadas([llamada('A', '01'), llamada('B', '02')])
     expect(dos[0].lat !== dos[1].lat || dos[0].lon !== dos[1].lon).toBe(true)
     expect(colocarLlamadas([llamada('C', '01', { lat: null, lon: null })])).toEqual([])
+  })
+})
+
+
+describe('despachador simulado', () => {
+  const iniciarAutomatico = async (u: ReturnType<typeof userEvent.setup>) => {
+    await irAlTurno(u)
+    await u.click(await screen.findByRole('button', { name: 'Iniciar turno' }))
+    await screen.findByText(/minuto 0 de 240/)
+  }
+  const cuerpoPost = (ll: Llamada[]) =>
+    JSON.parse(String(ll.find((l) => l.url === '/api/turnos')!.init?.body))
+  const ROTULO = /Despachador simulado: elige la recomendación n\.º 1 del motor; no es una decisión humana/
+
+  it('el formulario ofrece Automático por defecto con su explicación y envía los segundos por decisión', async () => {
+    const llamadas = simularApi({ despachador: 'automatico' })
+    render(<App />)
+    const u = userEvent.setup()
+    await irAlTurno(u)
+    expect((screen.getByLabelText('Despachador') as HTMLSelectElement).value).toBe('automatico')
+    expect(screen.getByText(ROTULO)).toBeTruthy()
+    expect((screen.getByLabelText('Segundos por decisión') as HTMLInputElement).value).toBe('60')
+    await u.clear(screen.getByLabelText('Segundos por decisión'))
+    await u.type(screen.getByLabelText('Segundos por decisión'), '30')
+    await u.click(screen.getByRole('button', { name: 'Iniciar turno' }))
+    await screen.findByText(/minuto 0 de 240/)
+    expect(cuerpoPost(llamadas)).toMatchObject({ despachador: 'automatico', segundos_por_decision: 30 })
+  })
+
+  it('con Persona envía despachador persona y oculta los segundos; fuera de rango no llama a la API', async () => {
+    const llamadas = simularApi()
+    render(<App />)
+    const u = userEvent.setup()
+    await irAlTurno(u)
+    await u.clear(screen.getByLabelText('Segundos por decisión'))
+    await u.type(screen.getByLabelText('Segundos por decisión'), '5')
+    await u.click(screen.getByRole('button', { name: 'Iniciar turno' }))
+    expect((await screen.findByRole('alert')).textContent).toMatch(/entre 10 y 600/)
+    expect(llamadas.some((l) => l.url === '/api/turnos')).toBe(false)
+    await u.selectOptions(screen.getByLabelText('Despachador'), 'persona')
+    expect(screen.queryByLabelText('Segundos por decisión')).toBeNull()
+    await u.click(screen.getByRole('button', { name: 'Iniciar turno' }))
+    await screen.findByText(/minuto 0 de 240/)
+    expect(cuerpoPost(llamadas)).toMatchObject({ despachador: 'persona', segundos_por_decision: 60 })
+    // en modo persona se mantiene el panel de siempre
+    expect(screen.getByText('Seleccione una llamada de la cola')).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: 'Últimas decisiones' })).toBeNull()
+  })
+
+  it('en automático muestra el rótulo y las últimas decisiones del estado; reproducir las va sumando', async () => {
+    const llamadas = simularApi({ despachador: 'automatico' })
+    render(<App />)
+    const u = userEvent.setup()
+    await iniciarAutomatico(u)
+    expect(screen.getByRole('heading', { name: 'Últimas decisiones' })).toBeTruthy()
+    expect(screen.getAllByText(ROTULO).length).toBeGreaterThan(0)
+    expect(screen.getByText(/Aún no hay decisiones: pulse «Reproducir»/)).toBeTruthy()
+
+    await u.click(screen.getByRole('button', { name: '5 minutos simulados cada 2 segundos' }))
+    await u.click(screen.getByRole('button', { name: 'Reproducir' }))
+    await waitFor(() => expect(avances(llamadas).length).toBe(1), { timeout: 4000 })
+    expect(JSON.parse(String(avances(llamadas)[0].init?.body))).toEqual({ minutos: 5, desde_version: 0 })
+    await screen.findByText(/minuto 5 de 240/)
+    const lista = await screen.findByRole('list', { name: /de la más reciente a la más antigua/ })
+    const items = within(lista).getAllByRole('listitem')
+    expect(items).toHaveLength(5)
+    expect(items[0].textContent).toMatch(/min 5,0.*X5.*MOV-015 \(TAM\).*llega en 7,5 min.*Cumple/)
+    expect(items[1].textContent).toMatch(/min 4,0.*X4.*Excede/)
+    expect(items[0].textContent).toMatch(/Simulado/)
+  })
+
+  it('abrir una llamada pausa la reproducción y el avance no continúa', async () => {
+    const llamadas = simularApi({ despachador: 'automatico' })
+    render(<App />)
+    const u = userEvent.setup()
+    await iniciarAutomatico(u)
+    await u.click(screen.getByRole('button', { name: 'Reproducir' }))
+    expect(screen.getByRole('button', { name: 'Pausar' })).toBeTruthy()
+    await u.click(await botonLlamada('T001'))
+    await screen.findByText('Alternativas del motor')
+    expect(screen.getByRole('button', { name: 'Reproducir' })).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: 'Últimas decisiones' })).toBeNull()
+    const antes = avances(llamadas).length
+    await new Promise((r) => setTimeout(r, 2600))
+    expect(avances(llamadas).length).toBe(antes)
+  })
+
+  it('cambia de modo en caliente con los botones Automático / Persona', async () => {
+    const llamadas = simularApi({ despachador: 'automatico' })
+    render(<App />)
+    const u = userEvent.setup()
+    await iniciarAutomatico(u)
+    expect(
+      screen.getByRole('button', { name: 'Despachador automático (simulado)' }).getAttribute('aria-pressed'),
+    ).toBe('true')
+    expect(screen.queryByRole('button', { name: 'Manual' })).toBeNull()
+    await u.click(screen.getByRole('button', { name: 'Despachador: persona' }))
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'Despachador: persona' }).getAttribute('aria-pressed'),
+      ).toBe('true'),
+    )
+    expect(screen.getByText('Persona')).toBeTruthy()
+    const post = llamadas.find((l) => l.url === `/api/turnos/${ID_TURNO}/despachador`)!
+    expect(JSON.parse(String(post.init?.body))).toEqual({ despachador: 'persona', desde_version: 0 })
+    expect(await screen.findByText('Seleccione una llamada de la cola')).toBeTruthy()
   })
 })

@@ -3,10 +3,18 @@
 // km_total y costo_total son de la decisión completa, así que NUNCA se suman desde las
 // participaciones por móvil (un R04 de 2 móviles se contaría dos veces).
 import { fechaHoraCorta } from './formato'
-import type { Decision, Kpi, Modalidad, Origen } from './tipos'
+import type { Decision, Kpi, Modalidad, ModalidadRegistro, Origen } from './tipos'
 
 export const CODIGOS = ['01', '02', '07', '03', '06'] as const
 export const MODALIDADES: Modalidad[] = ['ASISTIDA', 'MANUAL']
+/** Modalidad del despachador simulado del turno: NO es una decisión humana. */
+export const MODALIDAD_AUTOMATICA = 'AUTOMATICA'
+/** Opciones del filtro: las humanas y la automática. */
+export const MODALIDADES_FILTRO: ModalidadRegistro[] = [...MODALIDADES, MODALIDAD_AUTOMATICA]
+
+/** Las decisiones de personas: sin las del despachador simulado (mediana de segundos, comparaciones). */
+export const humanas = (decisiones: Decision[]): Decision[] =>
+  decisiones.filter((d) => d.modalidad !== MODALIDAD_AUTOMATICA)
 export const ORIGENES: Origen[] = ['CASO', 'SIMULACION']
 
 const OBJETIVO_POR_CODIGO: Record<string, number> = { '01': 15, '02': 20, '07': 45, '03': 90, '06': 180 }
@@ -32,7 +40,7 @@ export function normalizarDecision(x: unknown): Decision | null {
   if (!texto(d.id_decision) || !texto(d.id_sesion) || !texto(d.fecha_hora_registro)) return null
   if (!texto(d.id_escenario) || !texto(d.id_solicitud) || !texto(d.codigo_emi)) return null
   if (d.origen !== 'CASO' && d.origen !== 'SIMULACION') return null
-  if (d.modalidad !== 'ASISTIDA' && d.modalidad !== 'MANUAL') return null
+  if (d.modalidad !== 'ASISTIDA' && d.modalidad !== 'MANUAL' && d.modalidad !== MODALIDAD_AUTOMATICA) return null
   if (!esNum(d.orden)) return null
   const medidas = ['objetivo_min', 'segundos_decision', 'primera_llegada_min', 'llegada_ambulancia_min', 'margen_min', 'km_total', 'costo_total']
   if (!medidas.every((k) => numONulo(d[k]))) return null
@@ -111,6 +119,22 @@ export interface Filtros {
 
 export const SIN_FILTROS: Filtros = { escenario: '', codigo: '', modalidad: '', origen: '' }
 
+/** Valor del filtro de modalidad que reúne las decisiones de personas (ASISTIDA y MANUAL). */
+export const MODALIDAD_HUMANAS = 'HUMANAS'
+/** Estado inicial de la vista: los ensayos 1 a 4 muestran solo decisiones humanas. */
+export const FILTROS_INICIALES: Filtros = { ...SIN_FILTROS, modalidad: MODALIDAD_HUMANAS }
+
+/** Qué decisiones se están mostrando según el filtro de modalidad (frase de lectura). */
+export function descripcionModalidad(modalidad: string): string {
+  if (modalidad === MODALIDAD_HUMANAS)
+    return 'Se muestran solo las decisiones humanas (ASISTIDA y MANUAL); las del despachador simulado (AUTOMATICA) quedan fuera. Elija «Todos» o «AUTOMATICA» para verlas.'
+  if (modalidad === MODALIDAD_AUTOMATICA)
+    return 'Se muestran solo las decisiones del despachador simulado (AUTOMATICA): no son decisiones humanas.'
+  if (modalidad === '')
+    return 'Se muestran todas las decisiones, incluidas las del despachador simulado (AUTOMATICA), que no son humanas.'
+  return `Se muestran solo las decisiones de la modalidad ${modalidad}.`
+}
+
 const presente = (n: number | null | undefined): n is number =>
   typeof n === 'number' && Number.isFinite(n)
 
@@ -132,7 +156,10 @@ export function filtrar(decisiones: Decision[], f: Filtros): Decision[] {
     (d) =>
       (!f.escenario || d.id_escenario === f.escenario) &&
       (!f.codigo || d.codigo_emi === f.codigo) &&
-      (!f.modalidad || d.modalidad === f.modalidad) &&
+      (!f.modalidad ||
+        (f.modalidad === MODALIDAD_HUMANAS
+          ? d.modalidad !== MODALIDAD_AUTOMATICA
+          : d.modalidad === f.modalidad)) &&
       (!f.origen || d.origen === f.origen),
   )
 }
@@ -161,13 +188,17 @@ export interface FilaEscenarioModalidad {
 
 export interface ResumenEnsayos {
   total: number
+  /** Decisiones del despachador simulado (modalidad AUTOMATICA): cuentan en el total, no en los tiempos. */
+  automaticas: number
   porOrigen: Record<Origen, number>
+  /** Mediana de segundos de las decisiones HUMANAS (los segundos de las automáticas son un parámetro). */
   medianaSeg: number | null
   porModalidad: FilaModalidad[]
   porEscenario: FilaEscenarioModalidad[]
 }
 
-export function resumenEnsayos(decisiones: Decision[]): ResumenEnsayos {
+export function resumenEnsayos(todas: Decision[]): ResumenEnsayos {
+  const decisiones = humanas(todas)
   const porModalidad = MODALIDADES.map((modalidad) => {
     const ds = decisiones.filter((d) => d.modalidad === modalidad)
     return { modalidad, n: ds.length, medianaSeg: mediana(ds.map((d) => d.segundos_decision)) }
@@ -181,10 +212,11 @@ export function resumenEnsayos(decisiones: Decision[]): ResumenEnsayos {
     return { escenario, porModalidad: { ASISTIDA: por('ASISTIDA'), MANUAL: por('MANUAL') } }
   })
   return {
-    total: decisiones.length,
+    total: todas.length,
+    automaticas: todas.length - decisiones.length,
     porOrigen: {
-      CASO: decisiones.filter((d) => d.origen === 'CASO').length,
-      SIMULACION: decisiones.filter((d) => d.origen === 'SIMULACION').length,
+      CASO: todas.filter((d) => d.origen === 'CASO').length,
+      SIMULACION: todas.filter((d) => d.origen === 'SIMULACION').length,
     },
     medianaSeg: mediana(decisiones.map((d) => d.segundos_decision)),
     porModalidad,
@@ -263,7 +295,7 @@ export interface FilaR04 {
   /** Fecha y hora local del registro («26/11 16:24»), para distinguir decisiones del mismo punto. */
   registrada: string
   codigo: string
-  modalidad: Modalidad
+  modalidad: ModalidadRegistro
   objetivo: number | null
   /** Primera llegada (la VMD): con ella se mide el cumplimiento. */
   primera: number | null

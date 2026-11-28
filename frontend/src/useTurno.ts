@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ErrorApi, avanzarTurno, crearTurno, obtenerTurno } from './api'
+import { ErrorApi, avanzarTurno, cambiarDespachadorTurno, crearTurno, obtenerTurno } from './api'
 import type { DatosTurno } from './componentes/FormularioTurno'
-import type { EstadoTurno } from './tipos'
+import type { Despachador, EstadoTurno } from './tipos'
 
 export const CLAVE_TURNO = 'torre.turno'
 
@@ -42,11 +42,36 @@ export function useTurno(alReiniciar?: () => void) {
   const [avanzando, setAvanzando] = useState(false)
   const [errorAvance, setErrorAvance] = useState<string | null>(null)
   const avanzandoRef = useRef(false)
+  // Se resuelve cuando termina el avance (o cambio de modo) en vuelo: ver `esperarAvance`.
+  const finAvanceRef = useRef<{ promesa: Promise<void>; terminar: () => void } | null>(null)
   const estadoRef = useRef<EstadoTurno | null>(null)
   const alReiniciarRef = useRef(alReiniciar)
   useEffect(() => {
     alReiniciarRef.current = alReiniciar
   })
+
+  const iniciarAvance = useCallback(() => {
+    avanzandoRef.current = true
+    let terminar = () => {}
+    const promesa = new Promise<void>((r) => {
+      terminar = r
+    })
+    finAvanceRef.current = { promesa, terminar }
+    setAvanzando(true)
+  }, [])
+
+  const terminarAvance = useCallback(() => {
+    avanzandoRef.current = false
+    setAvanzando(false)
+    finAvanceRef.current?.terminar()
+    finAvanceRef.current = null
+  }, [])
+
+  /** Espera a que termine el avance en vuelo (si lo hay) y devuelve el estado más reciente. */
+  const esperarAvance = useCallback(async (): Promise<EstadoTurno | null> => {
+    await finAvanceRef.current?.promesa
+    return estadoRef.current
+  }, [])
 
   const setEstado = useCallback((e: EstadoTurno | null) => {
     estadoRef.current = e
@@ -98,7 +123,7 @@ export function useTurno(alReiniciar?: () => void) {
       setCreando(true)
       setMensajeFormulario(null)
       try {
-        const r = await crearTurno(d.foto, d.nLlamadas, d.semilla)
+        const r = await crearTurno(d.foto, d.nLlamadas, d.semilla, d.despachador, d.segundosPorDecision)
         guardarIdTurno(r.id_turno)
         setIdTurno(r.id_turno)
         setEstado(r.estado)
@@ -126,14 +151,13 @@ export function useTurno(alReiniciar?: () => void) {
 
   /** Avanza el reloj; devuelve el estado nuevo, o null si no se avanzó (error, 409 o en curso). */
   const avanzar = useCallback(
-    async (minutos: number): Promise<EstadoTurno | null> => {
+    async (minutos: number, llamadasAbiertas: string[] = []): Promise<EstadoTurno | null> => {
       const actual = estadoRef.current
       if (!idTurno || !actual || avanzandoRef.current) return null
-      avanzandoRef.current = true
-      setAvanzando(true)
+      iniciarAvance()
       setErrorAvance(null)
       try {
-        const e = await avanzarTurno(idTurno, minutos, actual.version)
+        const e = await avanzarTurno(idTurno, minutos, actual.version, llamadasAbiertas)
         setEstado(e)
         return e
       } catch (e) {
@@ -147,11 +171,36 @@ export function useTurno(alReiniciar?: () => void) {
         }
         return null
       } finally {
-        avanzandoRef.current = false
-        setAvanzando(false)
+        terminarAvance()
       }
     },
-    [idTurno, reiniciar, refrescar, setEstado],
+    [idTurno, reiniciar, refrescar, setEstado, iniciarAvance, terminarAvance],
+  )
+
+  /** Cambia el modo (persona / despachador simulado) en caliente; devuelve el estado nuevo o null si no se pudo. */
+  const cambiarDespachador = useCallback(
+    async (despachador: Despachador): Promise<EstadoTurno | null> => {
+      const actual = estadoRef.current
+      if (!idTurno || !actual || avanzandoRef.current) return null
+      iniciarAvance()
+      setErrorAvance(null)
+      try {
+        const nuevo = await cambiarDespachadorTurno(idTurno, despachador, actual.version)
+        setEstado(nuevo)
+        return nuevo
+      } catch (e) {
+        if (e instanceof ErrorApi && e.estado === 404) {
+          reiniciar(e.message)
+        } else {
+          setErrorAvance(mensajeDe(e, 'No se pudo cambiar el despachador.'))
+          if (e instanceof ErrorApi && e.estado === 409) void refrescar()
+        }
+        return null
+      } finally {
+        terminarAvance()
+      }
+    },
+    [idTurno, reiniciar, refrescar, setEstado, iniciarAvance, terminarAvance],
   )
 
   const reintentarCarga = useCallback(() => {
@@ -173,6 +222,8 @@ export function useTurno(alReiniciar?: () => void) {
     iniciar,
     refrescar,
     avanzar,
+    esperarAvance,
+    cambiarDespachador,
     reiniciar,
     reintentarCarga,
   }

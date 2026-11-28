@@ -555,3 +555,38 @@ describe('paleta', () => {
     for (const [a, b] of parejas) expect(a.color).not.toBe(b.color)
   })
 })
+
+
+describe('despachador simulado en Indicadores', () => {
+  it('el filtro de modalidad incluye AUTOMATICA y la sección 1 aclara que no es humana', async () => {
+    const auto = decision({
+      id_decision: 'auto-1',
+      origen: 'SIMULACION',
+      id_escenario: 'TURNO-ESC-02-1',
+      modalidad: 'AUTOMATICA',
+      segundos_decision: 600,
+    })
+    simular([...DECISIONES, auto])
+    render(<IndicadoresVista idSesion="sesion-prueba" />)
+    await screen.findByText('Decisiones registradas')
+    const opciones = within(screen.getByLabelText('Modalidad')).getAllByRole('option').map((o) => o.textContent)
+    expect(opciones).toContain('AUTOMATICA (despachador simulado)')
+    expect(opciones).toContain('Humanas (ASISTIDA y MANUAL)')
+    expect(screen.getByText(/Las decisiones AUTOMATICA son del despachador simulado/)).toBeTruthy()
+    // por defecto los ensayos son solo de personas, y la frase de lectura lo dice
+    expect((screen.getByLabelText('Modalidad') as HTMLSelectElement).value).toBe('HUMANAS')
+    expect(screen.getByText(/Se muestran solo las decisiones humanas \(ASISTIDA y MANUAL\)/)).toBeTruthy()
+    expect(cifra('Decisiones registradas')).toBe('5')
+    // la mediana de segundos sigue siendo la de las personas (20 s); los 600 s del simulado no entran
+    expect(cifra('Mediana de segundos de decisión')).toBe('20,0 s')
+    expect(cifra('Decisiones AUTOMATICA')).toBe('0')
+    await userEvent.selectOptions(screen.getByLabelText('Modalidad'), '')
+    expect(screen.getByText(/Se muestran todas las decisiones, incluidas las del despachador simulado/)).toBeTruthy()
+    expect(cifra('Decisiones registradas')).toBe('6')
+    expect(cifra('Decisiones AUTOMATICA')).toBe('1')
+    expect(cifra('Mediana de segundos de decisión')).toBe('20,0 s')
+    await userEvent.selectOptions(screen.getByLabelText('Modalidad'), 'AUTOMATICA')
+    expect(screen.getByText(/Se muestran solo las decisiones del despachador simulado/)).toBeTruthy()
+    expect(cifra('Decisiones registradas')).toBe('1')
+  })
+})

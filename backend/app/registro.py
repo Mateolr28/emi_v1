@@ -2,6 +2,13 @@
 
 - Ruta: `datos/registro/decisiones.csv` o la variable de entorno EMI_REGISTRO (se lee en cada
   llamada, para poder cambiarla en pruebas). Sin precarga: el primer `guardar` lo crea.
+- `guardar_lote` (avance automático del turno) guarda varias filas con UNA sola escritura por
+  ANEXADO (abre en «a», fsync) bajo los mismos candados, con un índice en memoria de los ids y
+  puntos de sesión ya guardados (se carga una vez por proceso y se mantiene; se descarta si el
+  archivo cambia por fuera: cambia su fecha de modificación o su tamaño). Es todo o nada: si
+  falla, el archivo vuelve a su tamaño anterior y se puede reintentar con los mismos ids.
+  `preparar` consulta ese índice sin escribir (idempotencia y conflictos) para quien acumula
+  filas antes de guardarlas.
 - `guardar` es idempotente por `id_decision` y atómico (archivo temporal en la misma carpeta +
   os.replace). Exclusión mutua en dos niveles: un Lock del proceso y un candado entre procesos
   (`<registro>.lock`, creado con O_CREAT|O_EXCL, con reintentos y detección de candado viejo).
@@ -17,6 +24,7 @@
 Demo académica con datos ficticios.
 """
 import csv
+import io
 import json
 import os
 import random
@@ -300,6 +308,138 @@ def guardar(registro: dict) -> tuple[dict, bool]:
     except OSError as exc:
         raise ErrorEscritura(str(exc)) from exc
     return a_tipos(nueva), True
+
+
+# ------------------------------------------------------- índice en memoria y anexado
+
+_INDICE: dict = {"ruta": None, "firma": None, "ids": {}, "puntos": set()}
+
+
+def _firma(ruta: Path):
+    """(fecha de modificación, tamaño) del archivo; None si no existe."""
+    try:
+        st = ruta.stat()
+    except FileNotFoundError:
+        return None
+    return (st.st_mtime_ns, st.st_size)
+
+
+def _indice_vigente(ruta: Path) -> bool:
+    return _INDICE["ruta"] == str(ruta) and _INDICE["firma"] == _firma(ruta)
+
+
+def _cargar_indice(ruta: Path) -> None:
+    """Lee y valida el archivo completo y rehace el índice (con el candado de archivo tomado)."""
+    firma = _firma(ruta)
+    filas = _leer(ruta) if firma is not None else []
+    _INDICE.update(
+        ruta=str(ruta), firma=firma, ids={f["id_decision"]: f for f in filas},
+        puntos={(f["id_sesion"], f["id_solicitud"], int(float(f["orden"])))
+                for f in filas if f["id_sesion"]})
+
+
+def _punto(fila: dict[str, str]) -> tuple:
+    return (fila["id_sesion"], fila["id_solicitud"], int(float(fila["orden"])))
+
+
+def _clasificar(nueva: dict[str, str], ids: dict, puntos: set, ids_lote: dict | None = None,
+                puntos_lote: set | None = None) -> dict | None:
+    """La fila existente con ese id y el mismo contenido (idempotente), None si es nueva.
+    ErrorConflicto / ErrorDuplicadoSesion como `guardar`."""
+    previa = ids.get(nueva["id_decision"]) or (ids_lote or {}).get(nueva["id_decision"])
+    if previa is not None:
+        if _clave(previa) == _clave(nueva):
+            return previa
+        raise ErrorConflicto(f"Ya existe una decisión con el identificador "
+                             f"{nueva['id_decision']} y contenido distinto.")
+    if nueva["id_sesion"] and (_punto(nueva) in puntos or _punto(nueva) in (puntos_lote or ())):
+        raise ErrorDuplicadoSesion("Ya registró una decisión para este punto en esta sesión.")
+    return None
+
+
+def preparar(registro: dict) -> tuple[dict, bool]:
+    """Como `guardar` pero SIN escribir: (registro tipado, creado) según el índice. Sirve para
+    acumular filas y guardarlas juntas con `guardar_lote`."""
+    ruta = ruta_registro()
+    nueva = _a_fila(registro)
+    try:
+        with _CANDADO:
+            if not _indice_vigente(ruta):
+                with _candado_archivo(ruta):
+                    _cargar_indice(ruta)
+            previa = _clasificar(nueva, _INDICE["ids"], _INDICE["puntos"])
+    except OSError as exc:
+        raise ErrorLectura(str(exc)) from exc
+    return (a_tipos(previa), False) if previa is not None else (a_tipos(nueva), True)
+
+
+def _anexar(ruta: Path, filas: list[dict[str, str]]) -> None:
+    """Añade las filas al final con una sola escritura y fsync. Si falla, restaura el tamaño."""
+    tam = ruta.stat().st_size
+    buf = io.StringIO()
+    csv.DictWriter(buf, COLUMNAS, lineterminator="\n").writerows(
+        {c: _neutralizar(v) if c in _TEXTO_LIBRE else v for c, v in fila.items()}
+        for fila in filas)
+    datos = buf.getvalue().encode("utf-8")
+    with open(ruta, "rb") as f:
+        f.seek(max(tam - 1, 0))
+        if tam and f.read(1) != b"\n":
+            datos = b"\n" + datos
+    try:
+        with open(ruta, "ab") as f:
+            f.write(datos)
+            f.flush()
+            os.fsync(f.fileno())
+    except BaseException:
+        try:
+            with open(ruta, "r+b") as f:
+                f.truncate(tam)
+        except OSError:
+            pass
+        raise
+
+
+def guardar_lote(registros: list[dict]) -> list[tuple[dict, bool]]:
+    """Guarda varias decisiones con una sola escritura. Devuelve (registro tipado, creado) por
+    cada una, en orden. Mismas reglas que `guardar` (idempotencia por id, conflicto de contenido,
+    duplicado de sesión), incluso entre las filas del propio lote; si alguna falla no se escribe
+    nada del lote."""
+    if not registros:
+        return []
+    ruta = ruta_registro()
+    nuevas = [_a_fila(r) for r in registros]
+    try:
+        with _CANDADO, _candado_archivo(ruta):
+            if not ruta.exists():
+                _escribir_atomico(ruta, [])
+            if not _indice_vigente(ruta):
+                _cargar_indice(ruta)
+            ids, puntos = _INDICE["ids"], _INDICE["puntos"]
+            lote_ids: dict[str, dict] = {}
+            lote_puntos: set = set()
+            salida: list[tuple[dict, bool]] = []
+            por_escribir: list[dict[str, str]] = []
+            for nueva in nuevas:
+                previa = _clasificar(nueva, ids, puntos, lote_ids, lote_puntos)
+                if previa is not None:
+                    salida.append((a_tipos(previa), False))
+                    continue
+                lote_ids[nueva["id_decision"]] = nueva
+                if nueva["id_sesion"]:
+                    lote_puntos.add(_punto(nueva))
+                por_escribir.append(nueva)
+                salida.append((a_tipos(nueva), True))
+            if por_escribir:
+                try:
+                    _anexar(ruta, por_escribir)
+                except Exception as exc:  # noqa: BLE001 - cualquier fallo permite reintentar
+                    raise ErrorEscritura(str(exc)) from exc
+                ids.update(lote_ids)
+                puntos |= lote_puntos
+                _INDICE["firma"] = _firma(ruta)
+    except OSError as exc:
+        raise ErrorEscritura(str(exc)) from exc
+    return salida
 
 
 def _filas_guardadas() -> list[dict[str, str]]:

@@ -1,6 +1,6 @@
 import type { ErrorApi } from './api'
 import type { ResultadoError } from './envio'
-import type { LlamadaCola, MovilFlota, MovilTurno } from './tipos'
+import type { EstadoTurno, LlamadaCola, MovilFlota, MovilTurno } from './tipos'
 
 // Lógica pura de la simulación de turno: filtros, conversiones y textos.
 
@@ -103,3 +103,17 @@ export function clasificarErrorTurno(err: ErrorApi): ResultadoError | null {
   if (err.codigo === null && err.estado === 404) return { tipo: 'terminal', mensaje: err.message }
   return null
 }
+
+/** Rótulo obligatorio mientras decide el despachador simulado (actor de la simulación). */
+export const ROTULO_DESPACHADOR_SIMULADO =
+  'Despachador simulado: elige la recomendación n.º 1 del motor; no es una decisión humana'
+
+/** Segundos simulados por decisión del despachador simulado (mismos límites que la API). */
+export const SEGUNDOS_DECISION = { min: 10, max: 600, defecto: 60 } as const
+
+/** Minutos simulados por tick de la reproducción (1×, 2× y 5×). */
+export const VELOCIDADES = [1, 2, 5] as const
+
+/** Un servidor antiguo no envía `despachador`: se interpreta como «persona». */
+export const esAutomatico = (e: Pick<EstadoTurno, 'despachador'>): boolean =>
+  e.despachador === 'automatico'

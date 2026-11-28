@@ -46,6 +46,11 @@ except Exception:  # noqa: BLE001 - sin tzdata (Windows): desfase fijo equivalen
     ZONA_HORARIA = timezone(timedelta(hours=-5))
 
 MODALIDADES = ("MANUAL", "ASISTIDA")
+# El despachador automático simulado del turno (F6+) registra su propia modalidad: NO es una
+# decisión humana y nunca se acepta por la API de ensayos (`MODALIDADES` es lo que puede elegir
+# una persona).
+MODALIDAD_AUTOMATICA = "AUTOMATICA"
+MODALIDADES_REGISTRO = MODALIDADES + (MODALIDAD_AUTOMATICA,)
 ROLES = (reglas.ROL_ATENCION, reglas.ROL_ATENCION_Y_TRASLADO, reglas.ROL_PRIMER_RESPONDIENTE,
          reglas.ROL_APOYO_MEDICO, reglas.ROL_TRASLADO)
 
@@ -539,7 +544,7 @@ def construir_registro(caso: Caso, id_decision: str, id_sesion: str, modalidad: 
         raise ErrorValidacion("Falta el identificador de la decisión.")
     if not id_sesion or not id_sesion.strip():
         raise ErrorValidacion("Falta el identificador de la sesión de ensayo.")
-    if modalidad not in MODALIDADES:
+    if modalidad not in MODALIDADES_REGISTRO:
         raise ErrorValidacion(f"Modalidad inválida «{modalidad}» (use MANUAL o ASISTIDA).")
     if not isinstance(segundos_decision, (int, float)) or not math.isfinite(segundos_decision) \
             or segundos_decision < 0:

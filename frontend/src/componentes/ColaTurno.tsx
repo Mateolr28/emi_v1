@@ -21,14 +21,17 @@ interface Props {
 }
 
 export default function ColaTurno({ cola, abierta, bloqueo, onAbrir }: Props) {
-  const bloqueada = bloqueo !== null
+  // Durante un avance (tick de la reproducción) el botón NO se deshabilita: así el foco no salta al
+  // body en cada tick. Se marca con aria-disabled y el clic lo gestiona la vista (intención diferida).
+  const avanzando = bloqueo === 'avanzando'
+  const deshabilitada = bloqueo !== null && !avanzando
   return (
     <aside className="cola" aria-label="Cola de llamadas del turno">
       <h2>Cola de llamadas ({cola.length})</h2>
       <p className="subtitulo">
         Ordenadas por gravedad (R01): código 01, 02, 07, 03, 06 y luego minuto de llegada.
       </p>
-      {/* Durante un avance (cada tick de la reproducción) solo se deshabilitan los botones:
+      {/* Durante un avance (cada tick de la reproducción) los botones solo se marcan aria-disabled:
           un mensaje intermitente movería la lista. */}
       {bloqueo !== null && bloqueo !== 'avanzando' && (
         <p className="aviso-info">{MENSAJES_BLOQUEO[bloqueo]}</p>
@@ -41,7 +44,8 @@ export default function ColaTurno({ cola, abierta, bloqueo, onAbrir }: Props) {
               type="button"
               className={`item-cola${abierta === l.id_llamada ? ' activo' : ''}`}
               onClick={() => onAbrir(l)}
-              disabled={bloqueada}
+              disabled={deshabilitada}
+              aria-disabled={avanzando ? true : undefined}
               aria-current={abierta === l.id_llamada ? 'true' : undefined}
             >
               <span className="item-cola-cabecera">

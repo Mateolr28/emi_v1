@@ -17,13 +17,13 @@ import logging
 import uuid
 from contextlib import asynccontextmanager
 from functools import lru_cache
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, FastAPI, HTTPException, Path, Query
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app import casos, modelos, registro, turno, turno_generador
@@ -95,6 +95,8 @@ def _mensaje_validacion(e: dict) -> str:
                 "caracteres)")
     if tipo == "finite_number":
         return "debe ser un número finito"
+    if tipo == "value_error":   # validadores propios: el mensaje ya está en español
+        return str(ctx.get("error") or "valor inválido")
     if tipo in ("enum", "literal_error"):
         # Pydantic escribe «'A' or 'B'» (inglés): se traduce el conector
         opciones = str(ctx.get("expected", "ver documentación")).replace(" or ", " o ")
@@ -269,6 +271,14 @@ class MovilElegida(BaseModel):
     rol: str = Field(max_length=60)
 
 
+def _sin_prefijo_reservado(v: str) -> str:
+    """`AUTO-` está reservado al despachador simulado: ninguna persona lo usa como identificador."""
+    if v.upper().startswith(turno.PREFIJO_RESERVADO):
+        raise ValueError(f"los identificadores que empiezan por «{turno.PREFIJO_RESERVADO}» están "
+                         "reservados al despachador simulado")
+    return v
+
+
 class DecisionIn(BaseModel):
     id_decision: str = Field(pattern=PATRON_ID)
     id_sesion: str = Field(pattern=PATRON_ID)     # UUID del navegador (sesión de ensayo)
@@ -279,6 +289,8 @@ class DecisionIn(BaseModel):
     moviles: list[MovilElegida] = Field(default_factory=list, max_length=2)
     motivo: str | None = Field(None, max_length=1000)
     tras_decision: str | None = Field(None, pattern=PATRON_ID)  # obligatorio si orden > 1
+
+    _reservados = field_validator("id_decision", "id_sesion")(_sin_prefijo_reservado)
 
 
 _ERRORES_REGISTRO = (registro.ErrorDuplicadoSesion, registro.ErrorConflicto,
@@ -363,11 +375,27 @@ class TurnoIn(BaseModel):
     foto: Literal["ESC-02", "ESC-04"]
     n_llamadas: int = Field(turno_generador.N_POR_DEFECTO, ge=1, le=400)
     semilla: int | None = Field(None, ge=0, le=2**31 - 1)  # sin semilla: SEMILLA_POR_DEFECTO (2026)
+    # Quién decide en la simulación: la persona (por defecto aquí) o el despachador simulado, que
+    # elige la recomendación n.º 1 del motor (actor simulado; no es una decisión humana).
+    despachador: Literal["persona", "automatico"] = "persona"
+    segundos_por_decision: float = Field(
+        turno.SEGUNDOS_DECISION_DEFECTO, strict=True, ge=turno.SEGUNDOS_DECISION_MIN,
+        le=turno.SEGUNDOS_DECISION_MAX, allow_inf_nan=False)
 
 
 class AvanzarIn(BaseModel):
     minutos: float = Field(strict=True, ge=1, le=turno.PASO_MAX_MIN, allow_inf_nan=False)
     # Versión del turno que la persona leyó; si cambió, 409 TURNO_CAMBIO (evita doble avance).
+    desde_version: int = Field(strict=True, ge=0)
+    # Llamadas que la persona tiene abiertas: el despachador simulado no las toca.
+    llamadas_abiertas: list[Annotated[str, Field(pattern=PATRON_ID, max_length=40)]] = Field(
+        default_factory=list, max_length=turno.MAX_ABIERTAS)
+
+
+class DespachadorIn(BaseModel):
+    despachador: Literal["persona", "automatico"]
+    segundos_por_decision: float | None = Field(
+        None, strict=True, ge=turno.SEGUNDOS_DECISION_MIN, le=turno.SEGUNDOS_DECISION_MAX, allow_inf_nan=False)
     desde_version: int = Field(strict=True, ge=0)
 
 
@@ -382,11 +410,14 @@ class DecisionTurnoIn(BaseModel):
     # `version` de la respuesta de la llamada; si el turno cambió, 409 TURNO_CAMBIO.
     version_vista: int = Field(strict=True, ge=0)
 
+    _reservados = field_validator("id_decision", "id_sesion")(_sin_prefijo_reservado)
+
 
 @router.post("/turnos")
 def crear_turno(d: TurnoIn):
     semilla = turno_generador.SEMILLA_POR_DEFECTO if d.semilla is None else d.semilla
-    t = turno.Turno(d.foto, d.n_llamadas, semilla, id_turno="TUR-" + uuid.uuid4().hex[:10])
+    t = turno.Turno(d.foto, d.n_llamadas, semilla, id_turno="TUR-" + uuid.uuid4().hex[:10],
+                    despachador=d.despachador, segundos_por_decision=d.segundos_por_decision)
     _turnos.agregar(t)
     return JSONResponse({"id_turno": t.id_turno, "estado": t.estado()}, status_code=201)
 
@@ -399,7 +430,18 @@ def estado_turno(id_turno: str = Path(pattern=PATRON_ID)):
 @router.post("/turnos/{id_turno}/avanzar")
 def avanzar_turno(d: AvanzarIn, id_turno: str = Path(pattern=PATRON_ID)):
     t = _turnos.obtener(id_turno)
-    t.avanzar(d.minutos, d.desde_version)
+    try:
+        decisiones = t.avanzar(d.minutos, d.desde_version, d.llamadas_abiertas)
+    except _ERRORES_REGISTRO as exc:   # el avance se deshizo: se reintenta tal cual
+        return _error_registro(exc)
+    return {**t.estado(), "decisiones_avance": decisiones}
+
+
+@router.post("/turnos/{id_turno}/despachador")
+def despachador_turno(d: DespachadorIn, id_turno: str = Path(pattern=PATRON_ID)):
+    """Cambia en caliente quién decide (persona / despachador simulado) y los segundos por decisión."""
+    t = _turnos.obtener(id_turno)
+    t.configurar_despachador(d.despachador, d.segundos_por_decision, d.desde_version)
     return t.estado()
 
 

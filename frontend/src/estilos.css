@@ -345,6 +345,9 @@ button:disabled {
 .item-cola:hover {
   background: #f3f8fa;
 }
+.item-cola[aria-disabled='true'] {
+  cursor: progress;
+}
 .item-cola.activo {
   border-color: var(--acento);
   box-shadow: inset 4px 0 0 var(--acento);
@@ -1207,4 +1210,85 @@ input[type='number'] {
 }
 .indicador.r02-excedido .indicador-valor {
   color: #ffd24a;
+}
+
+/* ---------- Despachador simulado: últimas decisiones ---------- */
+.rotulo-despachador {
+  font-weight: 600;
+}
+.grupo-botones {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  align-items: center;
+}
+.grupo-botones button[aria-pressed='true'] {
+  background: var(--texto, #1d2733);
+  color: #fff;
+}
+.lista-decisiones {
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+.decision-reciente {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid #d5dbe3;
+  border-radius: 6px;
+  background: #fff;
+  animation: entrada-decision 0.45s ease-out;
+}
+.decision-cabecera,
+.decision-detalle {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+.decision-moviles {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.decision-detalle {
+  font-size: 0.85rem;
+  color: var(--texto-suave);
+}
+.marca-origen {
+  margin-left: auto;
+  font-size: 0.75rem;
+  padding: 0 0.4rem;
+  border-radius: 999px;
+  border: 1px solid #8a94a3;
+}
+.marca-origen.simulado {
+  border-style: dashed;
+}
+.marca-cumple.cumple {
+  color: #146c2e;
+  font-weight: 600;
+}
+.marca-cumple.excede {
+  color: #a4281b;
+  font-weight: 600;
+}
+@keyframes entrada-decision {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .decision-reciente {
+    animation: none;
+  }
 }

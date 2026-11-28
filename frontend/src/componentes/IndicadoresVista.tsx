@@ -5,9 +5,12 @@ import { ROTULO_DEMO } from '../etiquetas'
 import { horaLocal, numero, plural } from '../formato'
 import {
   CODIGOS,
+  descripcionModalidad,
   escenariosPresentes,
   filtrar,
-  MODALIDADES,
+  FILTROS_INICIALES,
+  MODALIDAD_HUMANAS,
+  MODALIDADES_FILTRO,
   ORIGENES,
   SIN_FILTROS,
   type Filtros,
@@ -49,7 +52,7 @@ function Filtro({ id, etiqueta, valor, opciones, onCambio }: PropsFiltro) {
 
 export default function IndicadoresVista({ idSesion }: { idSesion: string }) {
   const datos = useIndicadores()
-  const [filtros, setFiltros] = useState<Filtros>(SIN_FILTROS)
+  const [filtros, setFiltros] = useState<Filtros>(FILTROS_INICIALES)
   const todas = datos.decisiones.datos
   const visibles = useMemo(() => (todas ? filtrar(todas, filtros) : []), [todas, filtros])
   const escenarios = useMemo(() => escenariosPresentes(todas ?? []), [todas])
@@ -92,7 +95,13 @@ export default function IndicadoresVista({ idSesion }: { idSesion: string }) {
           id="f-modalidad"
           etiqueta="Modalidad"
           valor={filtros.modalidad}
-          opciones={MODALIDADES.map((m) => ({ valor: m, texto: m }))}
+          opciones={[
+            { valor: MODALIDAD_HUMANAS, texto: 'Humanas (ASISTIDA y MANUAL)' },
+            ...MODALIDADES_FILTRO.map((m) => ({
+              valor: m,
+              texto: m === 'AUTOMATICA' ? 'AUTOMATICA (despachador simulado)' : m,
+            })),
+          ]}
           onCambio={cambiar('modalidad')}
         />
         <Filtro
@@ -110,7 +119,9 @@ export default function IndicadoresVista({ idSesion }: { idSesion: string }) {
         >
           Quitar filtros
         </button>
-        <p className="detalle ind-filtros-nota">Los filtros afectan solo a las secciones 1 a 4 (ensayos).</p>
+        <p className="detalle ind-filtros-nota" role="status">
+          Los filtros afectan solo a las secciones 1 a 4 (ensayos). {descripcionModalidad(filtros.modalidad)}
+        </p>
       </div>
 
       {/* Sin decisiones anteriores: el error ocupa el lugar de las secciones 1 a 4. Con ellas: aviso y se conservan. */}
@@ -141,7 +152,7 @@ export default function IndicadoresVista({ idSesion }: { idSesion: string }) {
             </div>
           ) : (
             <>
-              <SeccionEnsayos decisiones={visibles} />
+              <SeccionEnsayos decisiones={visibles} soloHumanas={filtros.modalidad === MODALIDAD_HUMANAS} />
               <SeccionClase decisiones={visibles} />
               <SeccionR04 decisiones={visibles} />
               <SeccionKmCosto decisiones={visibles} />

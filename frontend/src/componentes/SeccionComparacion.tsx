@@ -176,7 +176,12 @@ export function SeccionComparacion({ idSesion, recarga = null }: Props) {
     if (!abierta) return
     let vigente = true
     obtenerComparacion(idSesion)
-      .then((r) => vigente && setEstado({ cargando: false, error: null, datos: r.comparaciones }))
+      .then((r) => vigente && setEstado({
+            cargando: false,
+            error: null,
+            // defensa: una decisión del despachador simulado nunca se compara con la referencia
+            datos: r.comparaciones.filter((c) => c.modalidad !== 'AUTOMATICA'),
+          }))
       .catch((e: unknown) => {
         if (!vigente) return
         const mensaje = e instanceof Error ? e.message : 'Ocurrió un error inesperado.'

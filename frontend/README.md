@@ -64,7 +64,24 @@ La barra superior tiene dos vistas: «Caso por escenario» y «Simulación de tu
   (aleatoria por defecto, mostrada y editable; la misma semilla reproduce el turno).
   El `id_turno` se guarda en sessionStorage; si el servidor se reinició (404) se vuelve al
   formulario con el mensaje del servidor.
-- **Reloj**: `+1`, `+5`, `+15 min` y «Reproducir» (1 min cada 2 s). El reloj NO avanza mientras hay
+- **Despachador**: el formulario ofrece «Despachador: Automático (simulado) / Persona» (automático por
+  defecto, con su explicación) y los «Segundos por decisión» (10 a 600, 60 por defecto); `POST /api/turnos`
+  recibe `despachador` y `segundos_por_decision`. Con el automático, «Reproducir» hace que el
+  despachador simulado vaya decidiendo (elige la recomendación n.º 1 del motor): la cola baja, las
+  móviles cambian de estado y el panel derecho muestra «Últimas decisiones» (`DecisionesRecientes`:
+  minuto, llamada, código, móvil(es), llegada, cumple/excede, «Simulado»/«Persona»; la más reciente
+  arriba, con una animación suave de entrada que respeta `prefers-reduced-motion`). Rótulo visible:
+  «Despachador simulado: elige la recomendación n.º 1 del motor; no es una decisión humana». Los
+  botones «Automático / Persona» de la barra cambian el modo en caliente (`POST .../despachador`) y
+  los botones 1× / 2× / 5× (con `title` y `aria-label` «N minutos simulados cada 2 segundos») fijan los
+  minutos simulados por tick. Abrir una llamada pausa la reproducción y el simulado no la toca (el
+  avance lleva `llamadas_abiertas`). Un servidor antiguo sin estos campos se trata como «persona» y, si
+  se pidió el automático, se muestra un aviso. Durante un avance los botones de la cola no se
+  deshabilitan (`aria-disabled`, para que el foco no salte al cuerpo en cada tick): un clic pausa la
+  reproducción y guarda la intención; al terminar el avance se abre la llamada si sigue en la cola o se
+  anuncia «La T0xx ya la tomó el despachador simulado». El anuncio periódico para lectores de pantalla
+  incluye «N decisiones del despachador simulado».
+- **Reloj**: `+1`, `+5`, `+15 min` y «Reproducir» (1 min cada 2 s a 1×). El reloj NO avanza mientras hay
   una llamada abierta; al abrir una, la reproducción se pausa sola. Una llamada a la vez.
 - **Decisión**: reutiliza el panel del caso (`PanelDecision`, `useEnvioDecision`); envía
   `id_llamada` a `POST /api/turnos/{id}/decisiones`, sin revisión de referencia. Un 5xx deja el
@@ -128,10 +145,12 @@ pestaña bloqueada explica el motivo en su `title`. Lleva siempre «Demo académ
   `/api/banco/resumen?politica=referencia`, `/api/indicadores`, `/api/modelos`; cada una falla por separado y, si una
   recarga falla, conserva sus datos anteriores con un aviso. Cada decisión se valida (campos mínimos) y las inválidas se
   descartan con un aviso discreto. La sección 5b lee además `GET /api/decisiones/comparacion` (solo al abrirla).
-- **Filtros** (una fila arriba): escenario, código de clasificación, modalidad y origen; afectan solo a las secciones 1 a 4. Sin
+- **Filtros** (una fila arriba): escenario, código de clasificación, modalidad y origen; afectan solo a las secciones 1 a 4. La
+  modalidad arranca en «Humanas (ASISTIDA y MANUAL)» (los ensayos 1 a 4 muestran solo decisiones de personas); «Todos» suma las del
+  despachador simulado y «AUTOMATICA» las muestra solas, y una frase bajo los filtros dice qué se está mostrando. Sin
   decisiones: «Aún no hay decisiones registradas…».
 - **Secciones** (un componente por sección en `src/componentes/Seccion*.tsx`, un solo `h2` cada una): 1 Ensayos
-  (cifras: total, mediana, 2 tiles por modalidad y «R02 (≤2 min) en 01/02: n/den», solo decisiones de origen CASO con móvil asignada; las de turno se excluyen porque su R02 usa el reloj simulado); 2 Primera llegada y cumplimiento por clase («n/den (pct)»; den =
+  (cifras: total, mediana de las decisiones HUMANAS (las de modalidad AUTOMATICA, del despachador simulado, se excluyen de la mediana, de las barras por modalidad y de la comparación con la referencia; el filtro de modalidad las incluye y la sección lo aclara), un tile de decisiones AUTOMATICA, 2 tiles por modalidad y «R02 (≤2 min) en 01/02: n/den», solo decisiones de origen CASO con móvil asignada; las de turno se excluyen porque su R02 usa el reloj simulado); 2 Primera llegada y cumplimiento por clase («n/den (pct)»; den =
   decisiones medibles, es decir con `cumple` verdadero o falso: puntos, mediana y tabla usan solo esas; las PENDIENTE y
   las no medibles, como el «punto posterior de ambulancia (orden 2)», van aparte; la llegada se dibuja como % del
   objetivo de la clase y cada fila dice n, cumplen/medidas, mediana, mín y máx); 3 Planes R04 (primera llegada de la VMD

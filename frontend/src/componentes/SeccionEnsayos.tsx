@@ -13,7 +13,13 @@ import { Cifra } from './IndicadoresComunes'
 const LEYENDA_MODALIDAD = MODALIDADES.map((m) => ({ nombre: m, color: ENTIDADES[m].color }))
 const ejeSegundos = (n: number) => `${decimal(n)} s`
 
-export default function SeccionEnsayos({ decisiones }: { decisiones: Decision[] }) {
+interface Props {
+  decisiones: Decision[]
+  /** El filtro de modalidad deja fuera las decisiones del despachador simulado. */
+  soloHumanas?: boolean
+}
+
+export default function SeccionEnsayos({ decisiones, soloHumanas = false }: Props) {
   const r = useMemo(() => resumenEnsayos(decisiones), [decisiones])
   const r02 = useMemo(() => resumenR02(decisiones), [decisiones])
   const mediana: FilaBarras[] = r.porModalidad.map((m) => ({
@@ -44,6 +50,11 @@ export default function SeccionEnsayos({ decisiones }: { decisiones: Decision[] 
       <p className="seccion-intro">
         Cuántas decisiones se registraron y cuánto tardó la persona en decidir, según la modalidad.
       </p>
+      <p className="detalle" role="note">
+        Las decisiones AUTOMATICA son del despachador simulado del turno (elige la recomendación n.º 1;
+        no es una decisión humana): cuentan en el total, pero se excluyen de la mediana de segundos de
+        decisión, de las barras por modalidad y de la comparación con la referencia.
+      </p>
       <div className="cifras-ind">
         <Cifra
           etiqueta="Decisiones registradas"
@@ -53,7 +64,7 @@ export default function SeccionEnsayos({ decisiones }: { decisiones: Decision[] 
         <Cifra
           etiqueta="Mediana de segundos de decisión"
           valor={segundos(r.medianaSeg)}
-          nota={`Mediana de ${plural(r.total, 'decisión', 'decisiones')}`}
+          nota={`Mediana de ${plural(r.total - r.automaticas, 'decisión humana', 'decisiones humanas')}`}
         />
       </div>
       <div className="cifras-ind" role="group" aria-label="R02 en códigos 01 y 02">
@@ -64,6 +75,17 @@ export default function SeccionEnsayos({ decisiones }: { decisiones: Decision[] 
         />
       </div>
       <div className="cifras-ind" role="group" aria-label="Decisiones por modalidad">
+        <Cifra
+          etiqueta="Decisiones AUTOMATICA"
+          valor={numero(r.automaticas, 0)}
+          nota={
+            r.automaticas > 0
+              ? 'Despachador simulado: no es una decisión humana'
+              : soloHumanas
+                ? 'fuera por el filtro de modalidad (solo humanas)'
+                : 'sin decisiones del despachador simulado'
+          }
+        />
         {r.porModalidad.map((m) => (
           <Cifra
             key={m.modalidad}

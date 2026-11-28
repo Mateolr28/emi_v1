@@ -1,6 +1,8 @@
 // Tipos de la API (demo académica con datos ficticios).
 
 export type Modalidad = 'ASISTIDA' | 'MANUAL'
+/** Lo que puede traer el registro: además de las humanas, la del despachador simulado del turno. */
+export type ModalidadRegistro = Modalidad | 'AUTOMATICA'
 
 export interface Zona {
   id_zona: string
@@ -227,6 +229,32 @@ export interface Revision {
 
 export type FotoTurno = 'ESC-02' | 'ESC-04'
 
+/** Quién decide en el turno: la persona o el despachador simulado (elige la recomendación n.º 1). */
+export type Despachador = 'persona' | 'automatico'
+
+/** Una decisión aplicada en el turno (la del despachador simulado o la de la persona). */
+export interface DecisionFeed {
+  id_decision: string
+  /** Minuto del reloj simulado en que se tomó. */
+  minuto: number
+  id_llamada: string
+  codigo: string
+  moviles: { id_movil: string; rol: string; tipo_movil: string }[]
+  /** Sin móviles: la llamada quedó pendiente (ver `motivo`). */
+  pendiente: boolean
+  tipo_plan: string
+  /** Llegada estimada de la primera móvil, en minutos desde la solicitud (None si pendiente). */
+  llegada_min: number | null
+  llegada_ambulancia_min: number | null
+  /** Espera de la llamada hasta esta decisión. */
+  espera_min: number
+  cumple: boolean | null
+  /** true: la tomó el despachador simulado (no es una decisión humana). */
+  automatica: boolean
+  modalidad: string
+  motivo: string | null
+}
+
 export interface RelojTurno {
   minuto: number
   instante: string
@@ -305,6 +333,8 @@ export interface MetricasTurno {
   pendientes: number
   pendientes_exceden_objetivo: number
   decisiones_guardadas: number
+  /** Decisiones tomadas por el despachador simulado (ausente en servidores antiguos). */
+  decisiones_automaticas?: number
   /** Suma completa de cada decisión guardada. */
   km_comprometidos: number
   costo_comprometido: number
@@ -328,6 +358,16 @@ export interface EstadoTurno {
   /** Sube en cada avance y en cada decisión aplicada (concurrencia optimista). */
   version: number
   rotulos: string[]
+  /** Ausentes en servidores antiguos: se interpreta como «persona». */
+  despachador?: Despachador
+  segundos_por_decision?: number
+  /** Minuto en que el despachador simulado queda libre (null con la persona). */
+  despachador_libre_en?: number | null
+  rotulo_despachador?: string | null
+  /** Las 20 decisiones más recientes, la más nueva primero. */
+  ultimas_decisiones?: DecisionFeed[]
+  /** Solo en la respuesta de avanzar: las decisiones tomadas en ese avance. */
+  decisiones_avance?: DecisionFeed[]
   reloj: RelojTurno
   terminado: boolean
   cola: LlamadaCola[]
@@ -450,7 +490,7 @@ export interface Decision {
   orden: number
   codigo_emi: string
   objetivo_min: number | null
-  modalidad: Modalidad
+  modalidad: ModalidadRegistro
   segundos_decision: number | null
   tipo_plan: string | null
   r04_en_condiciones: boolean | null
@@ -481,7 +521,7 @@ export interface ComparacionDecision {
   id_solicitud: string
   orden: number
   codigo: string
-  modalidad: Modalidad
+  modalidad: ModalidadRegistro
   tipo_plan: string | null
   estimador_viaje: string | null
   elegido: ResultadoComparado
