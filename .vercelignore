@@ -1,0 +1,11 @@
+# Lo que NO se sube a Vercel (datos/modelos SÍ se sube: la API lo necesita y no está en git)
+.venv/
+**/node_modules/
+frontend/dist/
+datos/registro/
+backend/tests/
+**/__pycache__/
+.pytest_cache/
+.claude/
+presentacion/
+.env
